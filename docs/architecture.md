@@ -1,6 +1,6 @@
 # Architecture
 
-How the library works inside, in the synchronous and asynchronous modes. For installation, settings and rules of use, see the [README](../README.md).
+How the library works inside, in the synchronous and asynchronous modes. For the installation and the settings, see the [README](../README.md) and the [configuration](../CONFIGURATION.md).
 
 ## Layers
 
@@ -69,6 +69,12 @@ An uplink, step by step:
 
 Use this mode when the application has one task, or when you want to control the tasks yourself, as in the `freertos_tasks` example.
 
+### Rules of the synchronous mode
+
+- Call `loop()` all the time, about every 1 ms.
+- Check `isTxReady()` before `uplink()` in the task that calls `loop()`.
+- Do not block in the downlink callback and do not call `uplink()` in it. Copy the data: the buffer is valid only during the call.
+
 ## Asynchronous mode
 
 The first `configure()` creates two tasks and two queues inside the `LoRaWAN` object:
@@ -96,3 +102,9 @@ An uplink, step by step:
 The recursive mutex still exists in this mode, but the radio task is the only one that uses it, so your tasks do not wait for it. Four methods are exceptions: `saveStates()`, `restoreStates()`, `lockRadioPinsForSleep()` and `unlockRadioPinsAfterSleep()`. They do not go through the queue, and the library already calls them when needed: do not call them in this mode.
 
 Use this mode when several tasks send uplinks, when a task cannot stop during the join, or when the callback needs time.
+
+### Rules of the asynchronous mode
+
+- Do not call `loop()`: it does nothing outside the radio task.
+- Call `configure()` and `iniciateJoin()` before the first `uplink()`.
+- Do not give your tasks a higher priority than the radio task on the same core if they use the CPU for a long time.
