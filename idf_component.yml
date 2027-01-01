@@ -1,0 +1,8 @@
+version: "1.0.0"
+description: LoRaWAN Class A device for ESP32 with an SX1276 radio in the AU915 region
+url: https://github.com/XandGVaz/lorawan-esp32-sx1276
+license: MIT
+targets:
+  - esp32
+dependencies:
+  idf: ">=5.0"

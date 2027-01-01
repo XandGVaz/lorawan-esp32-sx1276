@@ -1,0 +1,120 @@
+menu "LoRaWAN (SX1276, AU915)"
+
+    comment "Radio pins: the defaults are the ones of the Heltec WiFi LoRa 32 V2"
+
+    config LORA_MOSI
+        int "SPI MOSI pin"
+        range 0 39
+        default 27
+
+    config LORA_MISO
+        int "SPI MISO pin"
+        range 0 39
+        default 19
+
+    config LORA_SCK
+        int "SPI clock pin"
+        range 0 39
+        default 5
+
+    config LORA_SS
+        int "SPI chip select pin"
+        range 0 39
+        default 18
+
+    config LORA_RST
+        int "Radio reset pin"
+        range 0 39
+        default 14
+
+    config LORA_DIO0
+        int "DIO0 pin (TX and RX done)"
+        range 0 39
+        default 26
+
+    config LORA_DIO1
+        int "DIO1 pin (RX timeout)"
+        range 0 39
+        default 35
+
+    config LORA_DIO2
+        int "DIO2 pin"
+        range 0 39
+        default 34
+
+    choice LORAWAN_SPI_BUS
+        prompt "SPI bus that the library starts"
+        default LORAWAN_SPI3_HOST
+        help
+            Not used when the application creates the SPI device.
+
+        config LORAWAN_SPI2_HOST
+            bool "SPI2 (HSPI)"
+
+        config LORAWAN_SPI3_HOST
+            bool "SPI3 (VSPI)"
+    endchoice
+
+    config LORAWAN_DWELL_TIME
+        bool "400 ms uplink dwell time"
+        default n
+        help
+            Must match the network server.
+
+    menu "Asynchronous mode"
+
+        config LORAWAN_ASYNC_COMMAND_QUEUE_LENGTH
+            int "Commands waiting for the radio task"
+            range 1 32
+            default 4
+
+        config LORAWAN_ASYNC_COMMAND_TIMEOUT_MS
+            int "Longest wait of uplink() for a free place in the command queue, in ms"
+            range 0 60000
+            default 1000
+
+        config LORAWAN_ASYNC_RADIO_STACK_SIZE
+            int "Stack of the radio task, in bytes"
+            range 2048 32768
+            default 4096
+
+        config LORAWAN_ASYNC_RADIO_PRIORITY
+            int "Priority of the radio task"
+            range 1 24
+            default 4
+
+        config LORAWAN_ASYNC_RADIO_CORE
+            int "Core of the radio task"
+            range 0 1
+            default 0 if FREERTOS_UNICORE
+            default 1
+
+        config LORAWAN_ASYNC_DOWNLINK_QUEUE_LENGTH
+            int "Downlinks waiting for the callback"
+            range 1 32
+            default 4
+
+        config LORAWAN_ASYNC_DISPATCH_TIMEOUT_MS
+            int "Longest wait for the pending callbacks before deep sleep, in ms"
+            range 0 60000
+            default 2000
+
+        config LORAWAN_ASYNC_DISPATCH_STACK_SIZE
+            int "Stack of the dispatch task, which runs the callback, in bytes"
+            range 2048 32768
+            default 4096
+
+        config LORAWAN_ASYNC_DISPATCH_PRIORITY
+            int "Priority of the dispatch task"
+            range 1 24
+            default 2
+
+        config LORAWAN_ASYNC_DISPATCH_CORE
+            int "Core of the dispatch task"
+            range 0 1
+            default 0 if FREERTOS_UNICORE
+            default 1
+
+    endmenu
+
+endmenu

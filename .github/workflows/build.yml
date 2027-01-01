@@ -1,0 +1,69 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the build of the previous one
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  platformio:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Arduino (PlatformIO)
+            framework: arduino
+            project: examples
+          - name: ESP-IDF (PlatformIO)
+            framework: espidf
+            project: examples/espidf_otaa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ matrix.framework }}-${{ hashFiles(format('{0}/platformio.ini', matrix.project), 'library.json') }}
+      - run: pip install platformio
+      - run: pio run -d ${{ matrix.project }}
+
+  idf:
+    name: ESP-IDF ${{ matrix.version }} (idf.py)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [v5.2.1, v5.5]
+    container: espressif/idf:${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: idf.py build
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          idf.py -C examples/idf_component build
+
+  # The check required by the rule of main: it passes only if all the builds above pass
+  examples:
+    name: Examples
+    if: always()
+    needs: [platformio, idf]
+    runs-on: ubuntu-24.04
+    steps:
+      - if: needs.platformio.result != 'success' || needs.idf.result != 'success'
+        run: |
+          echo "PlatformIO: ${{ needs.platformio.result }}, idf.py: ${{ needs.idf.result }}"
+          exit 1
