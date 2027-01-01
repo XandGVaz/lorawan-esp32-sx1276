@@ -26,9 +26,10 @@ A pull request can be merged when the `Examples` and `Documentation` checks pass
 ## Checks before the pull request
 
 ```bash
-pio run -d examples               # builds all the Arduino examples
-pio run -d examples/espidf_otaa   # builds the ESP-IDF example
-doxygen                           # generates doxygen/html; warnings are errors
+pio run -d examples                      # builds all the Arduino examples
+pio run -d examples/espidf_otaa          # builds the ESP-IDF example of PlatformIO
+idf.py -C examples/idf_component build   # builds the native ESP-IDF example
+doxygen                                  # generates doxygen/html; warnings are errors
 ```
 
 The figures of `docs/architecture.md` are written in TikZ, in `docs/figures`. After changing one, run `docs/figures/build.sh` to build its SVG in `docs/images`.
@@ -52,6 +53,7 @@ docs: explain the sub-band numbering
 - Take the LMIC mutex in every method that reads or changes LMIC.
 - Put the code that depends on the framework behind `LORAWAN_FRAMEWORK_ARDUINO` or `LORAWAN_FRAMEWORK_ESPIDF`, and keep the rest free of Arduino functions.
 - In the asynchronous mode, only the radio task may run LMIC: a new public method must send a command or read a published value when `isDelegated()` is true.
+- If you add a compile-time setting, add it to `include/config.h`, `Kconfig` and `CMakeLists.txt` too.
 - If you add a setting, put it in the correct table of the README: compile time or run time.
 
 ## Scope

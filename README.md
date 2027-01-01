@@ -11,7 +11,7 @@ A LoRaWAN Class A device library for the **ESP32** with a **Semtech SX1276** rad
 | Microcontroller | ESP32 | Uses ESP32 RTC memory, deep sleep and FreeRTOS |
 | Radio | SX1276 | The build fails without `CFG_sx1276_radio` |
 | Region | AU915 | The build fails without `CFG_au915` |
-| Framework | Arduino or ESP-IDF, with PlatformIO | Detected at compile time; the build fails with any other. Built with `espressif32 @ 6.7.0` |
+| Framework | Arduino, with PlatformIO; ESP-IDF, with `idf.py` or PlatformIO | Detected at compile time; the build fails with any other. Built with `espressif32 @ 6.7.0` and ESP-IDF 5.2.1 |
 
 **Other regions do not work by changing a flag.** The sub-bands, the RX2 window (923.3 MHz, DR8), the dwell time handling and the data rate limits are written for AU915.
 
@@ -31,6 +31,8 @@ The Arduino IDE is not supported: the region, the radio and the pins are build f
 
 ## Installation
 
+### With PlatformIO
+
 In `platformio.ini`:
 
 ```ini
@@ -49,15 +51,35 @@ build_flags =
 
 MCCI LMIC is installed automatically.
 
-### With ESP-IDF
+### With ESP-IDF (idf.py)
 
-Use the same file with `framework = espidf`, and add this line to `sdkconfig.defaults`:
+The library is also a native ESP-IDF component, without PlatformIO and without build flags. In `main/idf_component.yml` of your project:
+
+```yaml
+dependencies:
+  lorawan-esp32-sx1276:
+    git: https://github.com/XandGVaz/lorawan-esp32-sx1276.git
+```
+
+In `sdkconfig.defaults`:
 
 ```text
 CONFIG_FREERTOS_HZ=1000
 ```
 
-The default tick of ESP-IDF, 10 ms, is too long to open the RX windows in time, so the build fails without it.
+The default tick of ESP-IDF, 10 ms, is too long to open the RX windows in time, so the build fails without this line. Then:
+
+```bash
+idf.py set-target esp32
+idf.py menuconfig   # optional: pins, dwell time and tasks, in "Component config"
+idf.py build flash monitor
+```
+
+The region, the radio and MCCI LMIC are set up by the component. The [`idf_component`](https://github.com/XandGVaz/lorawan-esp32-sx1276/tree/main/examples/idf_component) example is a complete project.
+
+ESP-IDF also works inside PlatformIO: use the `platformio.ini` above with `framework = espidf`, and the same `sdkconfig.defaults`.
+
+### SPI handler
 
 The library detects the framework at compile time, and the constructor takes the SPI handler of that framework:
 
@@ -68,7 +90,7 @@ The library detects the framework at compile time, and the constructor takes the
 
 In ESP-IDF, if the handle is `NULL`, `configure()` starts the SPI bus and creates the device. If your application already created the device, the library uses it: it needs SPI mode 0, `LORA_SS` as the chip select and a bus with DMA.
 
-All the other methods are the same in both frameworks. A pure `idf.py` project, without PlatformIO, is not supported.
+All the other methods are the same in both frameworks.
 
 ## Quick start
 
@@ -115,7 +137,7 @@ For a complete program, with logs and a downlink callback, start from the simple
 
 ### Compile time
 
-Set these in `build_flags`. Changing any of them requires building and flashing again.
+Set these in `build_flags`. With `idf.py`, use `menuconfig` instead: the options have the same names, and the required ones are already set. Changing any of them requires building and flashing again.
 
 | Flag | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -201,11 +223,12 @@ pio run -d examples -e basic_otaa -t upload -t monitor
 | `freertos_tasks` | Synchronous mode with your own radio task and queues |
 | `async_mode` | Asynchronous mode: several tasks send uplinks, and the callback sends another |
 
-With ESP-IDF, `espidf_otaa` is the equivalent of `basic_otaa`. It is a separate project:
+The ESP-IDF examples are separate projects:
 
-```bash
-pio run -d examples/espidf_otaa -t upload -t monitor
-```
+| Example | Shows | Build |
+| --- | --- | --- |
+| `espidf_otaa` | `basic_otaa` with ESP-IDF in PlatformIO | `pio run -d examples/espidf_otaa` |
+| `idf_component` | Native ESP-IDF project, in the asynchronous mode | `idf.py -C examples/idf_component build` |
 
 **Never commit real keys.**
 
