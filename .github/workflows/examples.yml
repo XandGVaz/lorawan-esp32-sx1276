@@ -20,6 +20,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: platformio-${{ hashFiles('examples/platformio.ini', 'library.json') }}
+          key: platformio-${{ hashFiles('examples/platformio.ini', 'examples/espidf_otaa/platformio.ini', 'library.json') }}
       - run: pip install platformio
       - run: pio run -d examples
+      - run: pio run -d examples/espidf_otaa
