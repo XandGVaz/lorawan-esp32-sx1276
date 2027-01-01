@@ -5,6 +5,7 @@ OUTPUT_DIRECTORY       = doxygen
 INPUT                  = README.md docs/architecture.md include src
 FILE_PATTERNS          = *.h *.cpp *.md
 USE_MDFILE_AS_MAINPAGE = README.md
+MARKDOWN_ID_STYLE      = GITHUB
 EXAMPLE_PATH           = examples
 IMAGE_PATH             = docs/images
 EXTRACT_ALL            = NO
