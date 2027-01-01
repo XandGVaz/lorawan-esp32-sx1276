@@ -87,6 +87,8 @@ void loop() {
 }
 ```
 
+For a complete program, with logs and a downlink callback, start from the simplest example: [`basic_otaa`](https://github.com/XandGVaz/lorawan-esp32-sx1276/blob/main/examples/basic_otaa/main.cpp). See [Examples](#examples) to build it and for the others.
+
 ## Configuration
 
 ### Compile time
