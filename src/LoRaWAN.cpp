@@ -1,9 +1,14 @@
 #include "../include/LoRaWAN.h"
 #include <lmic/hal.h>
 #include <lmic/lmic_bandplan.h>
+#include <driver/gpio.h>
+#include <esp_attr.h>
 #include <esp_log.h>
+#include <esp_sleep.h>
 #include <sys/time.h>
+#include <cstring>
 #include <ctime>
+#include "hal_espidf.h"
 
 static constexpr const char* LogTag = "LoRaWAN";
 
@@ -65,9 +70,9 @@ static RTC_DATA_ATTR time_t RtcLastClockSync = 0;
 
 /*=========================================== LMIC Library functions ======================================*/
 // Define keys and EUIs
-void os_getArtEui(u1_t* buf) {memcpy_P(buf, RtcOtaaKeys.appEui, 8);}
-void os_getDevEui(u1_t* buf) {memcpy_P(buf, RtcOtaaKeys.devEui, 8);}
-void os_getDevKey(u1_t* buf) {memcpy_P(buf, RtcOtaaKeys.appKey, 16);}
+void os_getArtEui(u1_t* buf) {memcpy(buf, RtcOtaaKeys.appEui, 8);}
+void os_getDevEui(u1_t* buf) {memcpy(buf, RtcOtaaKeys.devEui, 8);}
+void os_getDevKey(u1_t* buf) {memcpy(buf, RtcOtaaKeys.appKey, 16);}
 
 // LoRaWAN pin mapping of the Heltec WiFi LoRa 32 V2 (const in LMIC: change the values and recompile)
 const lmic_pinmap lmic_pins = {
@@ -75,6 +80,10 @@ const lmic_pinmap lmic_pins = {
     .rxtx = LMIC_UNUSED_PIN,
     .rst = LORA_RST,
     .dio = {LORA_DIO0, LORA_DIO1, LORA_DIO2},
+    .rxtx_rx_active = 0,
+    .rssi_cal = 0,
+    .spi_freq = 0,
+    .pConfig = nullptr,
 };
 
 /*=========================================== Downlink delivery =========================================*/
@@ -715,7 +724,7 @@ void LoRaWAN::dispatchTask(void* pvParameters) {
 
 /*=========================================== LoRaWAN class ==============================================*/
 
-LoRaWAN::LoRaWAN(SPIClass* spiHandler, Mode mode): _spiHandler(spiHandler), _mode(mode) {
+LoRaWAN::LoRaWAN(LoRaWANSpiHandler* spiHandler, Mode mode): _spiHandler(spiHandler), _mode(mode) {
     // Recursive: public methods call each other (e.g. iniciateJoin() -> loop()) holding the mutex
     _lmicMutex = xSemaphoreCreateRecursiveMutex();
     if (_lmicMutex == NULL) {
@@ -853,8 +862,15 @@ bool LoRaWAN::configure(uint8_t spreadFactor, uint32_t txPower, bool adrMode, bo
             break;
         }
 
-        // Initialize SPI
+        // Initialize SPI with the handler of the framework
+#if LORAWAN_FRAMEWORK_ARDUINO
         _spiHandler->begin(_LoRaSck, _LoRaMiso, _LoRaMosi, _LoRaSs);
+#else
+        if (!beginRadioSpi(_spiHandler, _LoRaMiso, _LoRaMosi, _LoRaSck)) {
+            ESP_LOGE(LogTag, "Configuration aborted: SPI not ready");
+            break;
+        }
+#endif
 
         // Save adrMode for later use in saveStates and restoreStates
         _adrMode = adrMode;
@@ -1183,10 +1199,10 @@ bool LoRaWAN::lockRadioPinsForSleep() {
 
     do {
         // NSS is active low: HIGH keeps the SX1276 deselected, ignoring noise on the SPI lines
-        digitalWrite(LORA_SS, HIGH);
+        gpio_set_level((gpio_num_t)LORA_SS, 1);
 
         // RST is active low: HIGH keeps the SX1276 out of reset, a reset would leave sleep mode for standby
-        digitalWrite(LORA_RST, HIGH);
+        gpio_set_level((gpio_num_t)LORA_RST, 1);
 
         // Latch the pads at the current level: writes (including SPI NSS toggling) are ignored, so no radio access after this
         if (gpio_hold_en((gpio_num_t)LORA_SS) != ESP_OK) {

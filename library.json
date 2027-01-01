@@ -22,7 +22,10 @@
       "version": "5.0.1"
     }
   ],
-  "frameworks": "arduino",
+  "frameworks": ["arduino", "espidf"],
   "platforms": "espressif32",
-  "headers": "LoRaWAN.h"
+  "headers": "LoRaWAN.h",
+  "build": {
+    "extraScript": "scripts/espidf_lmic.py"
+  }
 }

@@ -1,8 +1,7 @@
 #ifndef LORAWAN_HPP
 #define LORAWAN_HPP
 
-#include <Arduino.h>
-#include <SPI.h>
+#include "framework.h"
 #include <lmic.h>
 #include <hal/hal.h>
 #include <atomic>
@@ -103,10 +102,12 @@ class LoRaWAN{
 
     /**
      * @brief Construct a new LoRaWAN object with the provided SPI handler for communication with the LoRaWAN module.
-     * @param spiHandler Pointer to SPIClass instance that will be used for communication with the LoRaWAN module.
+     * @param spiHandler SPI handler of the framework, detected at compile time. Arduino: pointer to SPIClass, such as &SPI. ESP-IDF: pointer to
+     *        spi_device_handle_t. If that handle is NULL, the first configure() starts the bus LORAWAN_SPI_HOST, creates the device and saves it there;
+     *        otherwise the library uses the device created by the application, which needs SPI mode 0, LORA_SS as chip select and a bus with DMA.
      * @param mode Mode::SYNC (default) or Mode::ASYNC. The tasks and queues of Mode::ASYNC are created by the first configure().
      */
-    explicit LoRaWAN(SPIClass* spiHandler, Mode mode = Mode::SYNC);
+    explicit LoRaWAN(LoRaWANSpiHandler* spiHandler, Mode mode = Mode::SYNC);
 
     /**
      * @brief Set the SPI pins of the radio at run time. Applied by the next configure().
@@ -305,7 +306,7 @@ class LoRaWAN{
         uint8_t data[MAX_LEN_PAYLOAD];  ///< Payload
     };
 
-    SPIClass* _spiHandler = NULL;   ///< SPI bus of the radio, given in the constructor
+    LoRaWANSpiHandler* _spiHandler = NULL;  ///< SPI handler of the radio, given in the constructor
     uint8_t _LoRaMosi = LORA_MOSI;  ///< MOSI pin of the radio
     uint8_t _LoRaMiso = LORA_MISO;  ///< MISO pin of the radio
     uint8_t _LoRaSck = LORA_SCK;    ///< SCK pin of the radio

@@ -1,3 +1,5 @@
 .pio/
 .vscode/
 doxygen/
+sdkconfig.*
+!sdkconfig.defaults
