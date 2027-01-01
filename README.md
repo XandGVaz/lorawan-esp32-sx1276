@@ -1,5 +1,7 @@
 # LoRaWAN for ESP32 + SX1276 (AU915)
 
+[![Build](https://github.com/XandGVaz/lorawan-esp32-sx1276/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/XandGVaz/lorawan-esp32-sx1276/actions/workflows/build.yml)
+
 A LoRaWAN Class A device library for the **ESP32** with a **Semtech SX1276** radio, adapted to the **AU915** region. It wraps [MCCI LMIC](https://github.com/mcci-catena/arduino-lmic) 5.0.1 in one C++ class, `LoRaWAN`.
 
 [API reference](https://xandgvaz.github.io/lorawan-esp32-sx1276/) | [Examples](https://github.com/XandGVaz/lorawan-esp32-sx1276/tree/main/examples) | [Contributing](https://github.com/XandGVaz/lorawan-esp32-sx1276/blob/main/CONTRIBUTING.md)

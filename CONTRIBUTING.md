@@ -21,7 +21,13 @@ A repository rule rejects every push to `main`, including the ones from the main
 4. Build the examples and the documentation (see below).
 5. Open a pull request to `main` and fill in the template.
 
-A pull request can be merged when the `Examples` and `Documentation` checks pass and every review conversation is resolved.
+A pull request can be merged when the `Examples` and `Documentation` checks pass and every review conversation is resolved. `Examples` passes only if all these builds pass:
+
+| Check | Builds |
+| --- | --- |
+| `Arduino (PlatformIO)` | All the Arduino examples |
+| `ESP-IDF (PlatformIO)` | `examples/espidf_otaa` |
+| `ESP-IDF v5.2.1 (idf.py)` and `ESP-IDF v5.5 (idf.py)` | `examples/idf_component` |
 
 ## Checks before the pull request
 
