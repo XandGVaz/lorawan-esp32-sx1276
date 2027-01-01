@@ -36,14 +36,14 @@ void setup() {
 
     if (!Node.configure(DR_SF7, 14, false, false)) {
         ESP_LOGE(LogTag, "Failed to configure the LoRaWAN node");
-        Node.sleepNode(JoinRetrySleepMs);
+        Node.sleepDevice(JoinRetrySleepMs);
     }
 
     Node.setCallback(onDownlink);
 
     if (!Node.iniciateJoin()) {
         ESP_LOGW(LogTag, "Join failed, retrying after the sleep");
-        Node.sleepNode(JoinRetrySleepMs);
+        Node.sleepDevice(JoinRetrySleepMs);
     }
 
     Node.uplink(reinterpret_cast<const uint8_t*>(&BootCount));
@@ -55,7 +55,7 @@ void setup() {
     }
 
     ESP_LOGI(LogTag, "Sleeping for %lu ms", SleepDurationMs);
-    Node.sleepNode(SleepDurationMs);
+    Node.sleepDevice(SleepDurationMs);
 }
 
 void loop() {

@@ -935,7 +935,7 @@ void LoRaWAN::setRadioStandby() {
     xSemaphoreGiveRecursive(_lmicMutex);
 }
 
-void LoRaWAN::sleepNode(unsigned long sleepDurationMs, bool radioOnInSleep){
+void LoRaWAN::sleepDevice(unsigned long sleepDurationMs, bool radioOnInSleep){
     // Set a timer to wake up the device after the specified sleep duration (in milliseconds)
     if (sleepDurationMs > 0) {
         if (esp_sleep_enable_timer_wakeup(sleepDurationMs * 1000ULL) != ESP_OK) {
@@ -973,6 +973,6 @@ void LoRaWAN::sleepNode(unsigned long sleepDurationMs, bool radioOnInSleep){
     esp_deep_sleep_start();
 }
 
-LoRaWAN::LoRaWANState LoRaWAN::getNodeState(){
+LoRaWAN::LoRaWANState LoRaWAN::getDeviceState(){
     return RtcState;
 }

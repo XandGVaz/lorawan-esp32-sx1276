@@ -124,11 +124,11 @@ Call these methods from your code. No new build is needed if the values come fro
 | FPort (1 to 221) | `setFPort()` | None, required | Next uplink |
 | Payload size, in bytes | `setPacketSize()` | 128 | Next uplink |
 | Downlink callback | `setCallback()` | None | Next downlink |
-| Sleep time and radio mode in sleep | `sleepNode()` | No timer, radio in Sleep | Immediately |
+| Sleep time and radio mode in sleep | `sleepDevice()` | No timer, radio in Sleep | Immediately |
 
 `setRadioCommunicationPins()` also takes the SS pin, but LMIC reads it only from `LORA_SS`: use the same value in both.
 
-To change the radio settings of a running node, save them, sleep with `sleepNode()` and pass them to `configure()` after the wake up, as in the `runtime_settings` example.
+To change the radio settings of a running node, save them, sleep with `sleepDevice()` and pass them to `configure()` after the wake up, as in the `runtime_settings` example.
 
 ## Network server
 

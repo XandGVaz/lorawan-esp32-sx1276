@@ -66,12 +66,12 @@ void setup() {
     // Last argument 0: asks for the network time in every wake up
     if (!Node.configure(dataRate, Settings.txPower, Settings.adr, false, 0)) {
         ESP_LOGE(LogTag, "Failed to configure the LoRaWAN node");
-        Node.sleepNode(SleepDurationMs);
+        Node.sleepDevice(SleepDurationMs);
     }
 
     if (!Node.iniciateJoin()) {
         ESP_LOGW(LogTag, "Join failed, retrying after the sleep");
-        Node.sleepNode(SleepDurationMs);
+        Node.sleepDevice(SleepDurationMs);
     }
 
     // Reports the settings in use
@@ -83,7 +83,7 @@ void setup() {
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 
-    Node.sleepNode(SleepDurationMs);
+    Node.sleepDevice(SleepDurationMs);
 }
 
 void loop() {

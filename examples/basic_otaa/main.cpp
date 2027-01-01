@@ -59,7 +59,7 @@ void loop() {
         counter++;
         Node.uplink(reinterpret_cast<const uint8_t*>(&counter));
 
-        LoRaWAN::LoRaWANState state = Node.getNodeState();
+        LoRaWAN::LoRaWANState state = Node.getDeviceState();
         ESP_LOGI(LogTag, "Uplink %lu queued (seqnoUp=%lu, acks=%lu)",
                  (unsigned long)counter, (unsigned long)state.sequencialNumberUp,
                  (unsigned long)state.sequencialNumberAck);

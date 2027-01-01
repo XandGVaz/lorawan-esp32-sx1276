@@ -195,7 +195,7 @@ class LoRaWAN{
     void waitUplinkCompleted();
     /**
      * @brief Check if a new uplink can be sent right away, without uplink() blocking: no TX/RX pending or scheduled in LMIC and the
-     * last uplink completed. The task that runs loop() must check this before uplink() or sleepNode(), since their
+     * last uplink completed. The task that runs loop() must check this before uplink() or sleepDevice(), since their
      * waits depend on loop() being called.
      * With ADR, an empty uplink scheduled by LMIC (OP_POLL) does not count: the new uplink replaces it and carries its MAC answers.
      * @return true if the radio is free for a new uplink, false otherwise.
@@ -239,12 +239,12 @@ class LoRaWAN{
      * @param radioOnInSleep If true, changes the SX1276 from Sleep to Standby after LMIC_shutdown(); if false, keeps it in Sleep.
      * @note Waits for the last uplink to be completed (waitUplinkCompleted()) before saving the LMIC states.
      */
-    void sleepNode(unsigned long sleepDurationMs = 0, bool radioOnInSleep = false);
+    void sleepDevice(unsigned long sleepDurationMs = 0, bool radioOnInSleep = false);
     /**
      * @brief Get the current state of the LoRaWAN node, including information such as whether it is joined to the network, the current data rate, transmission power, etc. This can be useful for debugging and monitoring the status of the node.
      * @return Copy of the current state.
      */
-    LoRaWANState getNodeState();
+    LoRaWANState getDeviceState();
   private:
     SPIClass* _spiHandler = NULL;   ///< SPI bus of the radio, given in the constructor
     uint8_t _LoRaMosi = LORA_MOSI;  ///< MOSI pin of the radio

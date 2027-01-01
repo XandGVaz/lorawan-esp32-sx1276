@@ -22,7 +22,7 @@ static LoRaWAN Node(&SPI);
 static bool IsWaitingResult = false;
 
 void logUplinkResult() {
-    const LoRaWAN::LoRaWANState state = Node.getNodeState();
+    const LoRaWAN::LoRaWANState state = Node.getDeviceState();
 
     // 0 attempts: LMIC transmitted up to 8 times and no ACK came
     if (state.uplinkAttemptsValid && state.uplinkAttempts > 0) {
