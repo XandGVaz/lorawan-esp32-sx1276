@@ -5,6 +5,12 @@
 #include <SPI.h>
 #include <lmic.h>
 #include <hal/hal.h>
+#include <atomic>
+#include <functional>
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "config.h"
 
 #if !defined(CFG_au915)
@@ -89,11 +95,18 @@ class LoRaWAN{
      */
     using LoRaWANCallback = std::function<void(int, uint8_t*, int)>;
 
+    /** @brief Who runs LMIC, chosen in the constructor. */
+    enum class Mode : uint8_t {
+        SYNC,  ///< Blocking: each method runs LMIC in the calling task, under a recursive mutex, and the application calls loop()
+        ASYNC  ///< The library creates a radio task, the only one that runs LMIC, and a dispatch task, which runs the downlink callback
+    };
+
     /**
      * @brief Construct a new LoRaWAN object with the provided SPI handler for communication with the LoRaWAN module.
      * @param spiHandler Pointer to SPIClass instance that will be used for communication with the LoRaWAN module.
+     * @param mode Mode::SYNC (default) or Mode::ASYNC. The tasks and queues of Mode::ASYNC are created by the first configure().
      */
-    LoRaWAN(SPIClass* spiHandler);
+    explicit LoRaWAN(SPIClass* spiHandler, Mode mode = Mode::SYNC);
 
     /**
      * @brief Set the SPI pins of the radio at run time. Applied by the next configure().
@@ -144,6 +157,7 @@ class LoRaWAN{
      * @param adrMode Boolean value indicating whether to use Adaptive Data Rate (ADR) mode. Default is false (ADR disabled).
      * @param checkLinkMode Boolean value indicating whether to enable link check mode. Default is false (link check disabled).
      * @param clockResyncIntervalSec Seconds between network time requests (DeviceTimeReq) once the clock is synced. Only the clock sync uplink sent by iniciateJoin() requests it, so 0 requests it on every join or wake up. Default is once a day.
+     * @note In Mode::ASYNC, the first call creates the tasks and queues. The caller waits for the radio task to finish the configuration.
      * @return true if the radio pins were unlocked, the LMIC event handler was registered and the device was configured, false otherwise.
      */
     bool configure(
@@ -164,6 +178,8 @@ class LoRaWAN{
      * Blocks until the join succeeds (EV_JOINED) or all join attempts are exhausted (EV_JOIN_FAILED).
      * Once joined, or with a valid session restored, sends the clock sync uplink on CLOCK_SYNC_FPORT when the clock
      * resync is due, and waits for its RX windows, so the clock is corrected before the first application uplink.
+     * @note In Mode::SYNC the recursive mutex is held during the whole join, so any other task that calls the library waits too.
+     * In Mode::ASYNC only the caller waits: the join runs in the radio task.
      * @return true if the join succeeded (or a valid session was restored), false otherwise. A failed clock sync does not change it.
      */
     bool iniciateJoin();
@@ -174,15 +190,26 @@ class LoRaWAN{
     bool isConnected();
 
     /**
-     * @brief Process LoRaWAN events. This method should be called in the main loop of the application to allow the LMIC library to handle events such as join procedure, uplink completion, downlink reception, etc.
+     * @brief Process LoRaWAN events. In Mode::ASYNC the radio task does it, and a call from any other task does nothing. In Mode::SYNC, this method should be called in the main loop of the application to allow the LMIC library to handle events such as join procedure, uplink completion, downlink reception, etc.
      */
     void loop();
     /**
-     * @brief Send an uplink with the specified payload, on the FPort set by setFPort().
+     * @brief Send an uplink on the FPort set by setFPort(), with the size set by setPacketSize().
      * @param data Pointer to the data to be sent in the uplink (as a byte array).
-     * @return true if the uplink was queued in LMIC, false otherwise (including when no valid application FPort is set).
+     * @return Same as uplink(uint8_t, const uint8_t*, uint16_t).
      */
     bool uplink(const uint8_t* data);
+    /**
+     * @brief Send an uplink with its own FPort and size, without setFPort() and setPacketSize(). Use it when several tasks send uplinks.
+     * @param fPort FPort, from 1 to MAX_APPLICATION_FPORT.
+     * @param data Pointer to the data, copied before the method returns.
+     * @param packetSize Size of the data, in bytes.
+     * @note In Mode::SYNC it waits for the previous uplink. In Mode::ASYNC it only queues a copy for the radio task, waiting at most
+     * LORAWAN_ASYNC_COMMAND_TIMEOUT_MS if the queue is full.
+     * @return true if the uplink was queued (in LMIC in Mode::SYNC, in the command queue in Mode::ASYNC), false otherwise. In Mode::ASYNC, a queued
+     * uplink is still dropped, with an error in the log, if the device is not joined when its turn comes.
+     */
+    bool uplink(uint8_t fPort, const uint8_t* data, uint16_t packetSize);
     /**
      * @brief Check if the last uplink has been completed (EV_TXCOMPLETE). In confirmed mode, LoRaWANState::uplinkAttempts tells if it was acknowledged.
      * @return true if the last uplink has been completed, false otherwise.
@@ -190,13 +217,15 @@ class LoRaWAN{
     bool isLastUplinkCompleted();
     /**
      * @brief Block the calling task until the last uplink has been completed (EV_TXCOMPLETE, including RX windows).
-     * Any downlink received in those RX windows has already been delivered to the callback when this returns.
+     * In Mode::SYNC, any downlink received in those RX windows has already been delivered to the callback when this returns. In
+     * Mode::ASYNC the callback may still be running. Do not call it in the callback in Mode::SYNC.
      */
     void waitUplinkCompleted();
     /**
      * @brief Check if a new uplink can be sent right away, without uplink() blocking: no TX/RX pending or scheduled in LMIC and the
      * last uplink completed. The task that runs loop() must check this before uplink() or sleepDevice(), since their
      * waits depend on loop() being called.
+     * In Mode::ASYNC it is true when the radio is free and no command waits in the queue; uplink() does not need this check.
      * With ADR, an empty uplink scheduled by LMIC (OP_POLL) does not count: the new uplink replaces it and carries its MAC answers.
      * @return true if the radio is free for a new uplink, false otherwise.
      */
@@ -207,7 +236,8 @@ class LoRaWAN{
      *         where fport is the FPort of the received downlink, packet is a pointer to the received data (as a byte array), and
      *         packetSize is the size of the received data in bytes.
      * @param callback Function pointer to the callback function to be called when a downlink is received.
-     * @note The callback runs inside the LMIC event processing (the task calling loop() or uplink()): packet is only
+     * @note In Mode::ASYNC the callback runs in the dispatch task, with its own copy of the data: it may block and call uplink().
+     * @note In Mode::SYNC the callback runs inside the LMIC event processing (the task calling loop() or uplink()): packet is only
      *       valid during the call (LMIC reuses its frame buffer) and the callback must not block, or the RX/TX timing breaks.
      *       Copy the data and hand it over to another task.
      */
@@ -238,14 +268,42 @@ class LoRaWAN{
      * @param sleepDurationMs Duration of sleep in milliseconds. If set to 0, the device will sleep indefinitely until an external event wakes it up. If set to a positive value, the device will automatically wake up after the specified duration.
      * @param radioOnInSleep If true, changes the SX1276 from Sleep to Standby after LMIC_shutdown(); if false, keeps it in Sleep.
      * @note Waits for the last uplink to be completed (waitUplinkCompleted()) before saving the LMIC states.
+     * @note In Mode::ASYNC it only queues the request and returns. The radio task sleeps when the command queue is empty, the radio is
+     * free and the callbacks ended, waiting for the callbacks at most LORAWAN_ASYNC_DISPATCH_TIMEOUT_MS.
      */
     void sleepDevice(unsigned long sleepDurationMs = 0, bool radioOnInSleep = false);
     /**
      * @brief Get the current state of the LoRaWAN device, including information such as whether it is joined to the network, the current data rate, transmission power, etc. This can be useful for debugging and monitoring the status of the device.
-     * @return Copy of the current state.
+     * @return Copy of the current state. In Mode::ASYNC, the last one published by the radio task.
      */
     LoRaWANState getDeviceState();
   private:
+    /** @brief Request of the application to the radio task. */
+    struct Command {
+        /** @brief Method the radio task runs. */
+        enum class Type : uint8_t { CONFIGURE, JOIN, UPLINK, SLEEP };
+
+        Type type;                       ///< Method to run
+        uint8_t fPort;                   ///< UPLINK: FPort
+        uint8_t packetSize;              ///< UPLINK: size of data, in bytes
+        bool confirmed;                  ///< UPLINK: ask for an ACK
+        uint8_t data[MAX_LEN_PAYLOAD];   ///< UPLINK: payload
+        uint8_t spreadFactor;            ///< CONFIGURE: data rate
+        uint32_t txPower;                ///< CONFIGURE: power, in dBm
+        bool adrMode;                    ///< CONFIGURE: ADR
+        bool checkLinkMode;              ///< CONFIGURE: link check
+        uint32_t clockResyncIntervalSec; ///< CONFIGURE: seconds between clock syncs
+        unsigned long sleepDurationMs;   ///< SLEEP: duration
+        bool radioOnInSleep;             ///< SLEEP: radio in Standby
+    };
+
+    /** @brief Copy of a downlink for the dispatch task. */
+    struct Downlink {
+        int fPort;                      ///< FPort of the downlink
+        int size;                       ///< Size of data, in bytes
+        uint8_t data[MAX_LEN_PAYLOAD];  ///< Payload
+    };
+
     SPIClass* _spiHandler = NULL;   ///< SPI bus of the radio, given in the constructor
     uint8_t _LoRaMosi = LORA_MOSI;  ///< MOSI pin of the radio
     uint8_t _LoRaMiso = LORA_MISO;  ///< MISO pin of the radio
@@ -265,7 +323,44 @@ class LoRaWAN{
     volatile bool _isJoinFailed = false;                                   ///< True when all join attempts of the last join were exhausted
     LoRaWANCallback _downlinkCallback = nullptr;                           ///< Function called for each downlink
     uint32_t _clockResyncIntervalSec = DEFAULT_CLOCK_RESYNC_INTERVAL_SEC;  ///< Seconds between clock syncs
-    SemaphoreHandle_t _lmicMutex = NULL;                                   ///< Mutex of every access to LMIC
+    SemaphoreHandle_t _lmicMutex = NULL;                                   ///< Recursive mutex of every access to LMIC
+    SemaphoreHandle_t _callbackMutex = NULL;                               ///< Mutex of _downlinkCallback, held only to copy it
+
+    Mode _mode;                                     ///< Mode chosen in the constructor
+    TaskHandle_t _radioTaskHandle = nullptr;        ///< Radio task, the only one that runs LMIC in Mode::ASYNC
+    TaskHandle_t _dispatchTaskHandle = nullptr;     ///< Dispatch task, which runs the downlink callback
+    QueueHandle_t _commandQueue = nullptr;          ///< Commands to the radio task
+    QueueHandle_t _downlinkQueue = nullptr;         ///< Downlinks to the dispatch task
+    SemaphoreHandle_t _requestMutex = NULL;         ///< Mutex of the commands with an answer: one at a time
+    SemaphoreHandle_t _requestDone = NULL;          ///< Given by the radio task when a command with an answer ends
+    bool _requestResult = false;                    ///< Answer of the last CONFIGURE or JOIN
+    bool _isConfigured = false;                     ///< True after the first configure() that worked
+    bool _isSleepRequested = false;                 ///< True from the SLEEP command until the sleep; only the radio task uses it
+    Command _sleepCommand = {};                     ///< SLEEP command waiting for the radio to be idle
+    TickType_t _idleSince = 0;                      ///< Start of the wait for the callbacks before the sleep
+    std::atomic<int> _pendingCommands{0};           ///< Commands queued or running
+    std::atomic<int> _pendingDownlinks{0};          ///< Downlinks queued or in the callback
+    std::atomic<bool> _publishedTxReady{false};     ///< isTxReady() published by the radio task
+    std::atomic<bool> _publishedUplinkCompleted{true};  ///< _isLastUplinkCompleted published by the radio task
+    std::atomic<bool> _publishedConnected{false};   ///< isConnected() published by the radio task
+    LoRaWANState _publishedState = {};              ///< State published by the radio task
+    portMUX_TYPE _publishedStateLock = portMUX_INITIALIZER_UNLOCKED;  ///< Spinlock of _publishedState
+
+    /**
+     * @brief Call the downlink callback of the application, if there is one.
+     * @param fPort FPort of the downlink.
+     * @param data Payload.
+     * @param size Size of the payload, in bytes.
+     */
+    void runDownlinkCallback(int fPort, uint8_t* data, int size);
+
+    /**
+     * @brief Deliver a downlink received by LMIC: runs the callback in Mode::SYNC, queues a copy for the dispatch task in Mode::ASYNC.
+     * @param fPort FPort of the downlink.
+     * @param data Payload, in the LMIC buffer.
+     * @param size Size of the payload, in bytes.
+     */
+    void deliverDownlink(int fPort, uint8_t* data, int size);
 
     /** @brief Enable in LMIC only the channels of the configured AU915 sub-band. */
     void applySubBand();
@@ -311,6 +406,69 @@ class LoRaWAN{
      * @return true if the packet was queued, false otherwise.
      */
     bool sendPacket(uint8_t fPort, const uint8_t* data, uint8_t packetSize, bool confirmed);
+
+    /**
+     * @brief Wait for the last uplink and queue a new one in LMIC.
+     * @param fPort FPort of the uplink, already checked.
+     * @param data Payload, with packetSize bytes.
+     * @param packetSize Size of the payload, in bytes.
+     * @param confirmed true to ask the network for an ACK.
+     * @return true if the packet was queued, false otherwise.
+     */
+    bool transmit(uint8_t fPort, const uint8_t* data, uint8_t packetSize, bool confirmed);
+
+    /**
+     * @brief Check if the call must go to the radio task: Mode::ASYNC and another task calling.
+     * @return true if the method must use the command queue or the published values, false if it may use LMIC.
+     */
+    bool isDelegated() const;
+
+    /**
+     * @brief Create, only once, the queues and tasks of Mode::ASYNC.
+     * @return true if all of them exist, false otherwise.
+     */
+    bool startTasks();
+
+    /**
+     * @brief Put a command in the queue of the radio task.
+     * @param command Command, copied to the queue.
+     * @return true if it was queued, false if the tasks do not exist or, only for an UPLINK, if the queue stayed full.
+     */
+    bool sendCommand(const Command& command);
+
+    /**
+     * @brief Send a CONFIGURE or JOIN and wait until the radio task ends it.
+     * @param command Command to run.
+     * @return Result of the method, false if it was not queued.
+     */
+    bool runRequest(const Command& command);
+
+    /** @brief Publish the values other tasks read without waiting for LMIC. Called only by the radio task. */
+    void publishState();
+
+    /**
+     * @brief Sleep if the radio is free, the command queue is empty and no callback is pending. Called by the radio task in each pass
+     * after a SLEEP command, so LMIC keeps running while the callbacks end.
+     */
+    void sleepWhenIdle();
+
+    /**
+     * @brief Run a command in the radio task.
+     * @param command Command taken from the queue.
+     */
+    void executeCommand(const Command& command);
+
+    /**
+     * @brief Radio task: runs the commands when the radio is free and processes the LMIC events.
+     * @param pvParameters Pointer to the LoRaWAN object.
+     */
+    static void radioTask(void* pvParameters);
+
+    /**
+     * @brief Dispatch task: runs the downlink callback outside LMIC.
+     * @param pvParameters Pointer to the LoRaWAN object.
+     */
+    static void dispatchTask(void* pvParameters);
 
     /**
      * @brief Check if the system clock must be synced: never set, behind the last sync, or synced longer ago than the resync interval.

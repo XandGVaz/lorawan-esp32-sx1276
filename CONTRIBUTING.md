@@ -47,6 +47,7 @@ docs: explain the sub-band numbering
 - Follow the style of the file you are editing.
 - Document every new method in the header with Doxygen.
 - Take the LMIC mutex in every method that reads or changes LMIC.
+- In the asynchronous mode, only the radio task may run LMIC: a new public method must send a command or read a published value when `isDelegated()` is true.
 - If you add a setting, put it in the correct table of the README: compile time or run time.
 
 ## Scope

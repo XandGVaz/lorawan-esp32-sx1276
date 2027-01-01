@@ -77,6 +77,49 @@ const lmic_pinmap lmic_pins = {
     .dio = {LORA_DIO0, LORA_DIO1, LORA_DIO2},
 };
 
+/*=========================================== Downlink delivery =========================================*/
+void LoRaWAN::runDownlinkCallback(int fPort, uint8_t* data, int size) {
+    // Copied under the mutex and called without it, so the callback may call setCallback()
+    xSemaphoreTake(_callbackMutex, portMAX_DELAY);
+    const LoRaWANCallback callback = _downlinkCallback;
+    xSemaphoreGive(_callbackMutex);
+
+    if (callback) {
+        callback(fPort, data, size);
+    } else {
+        ESP_LOGW(LogTag, "Downlink on fPort %d ignored: no callback set", fPort);
+    }
+}
+
+void LoRaWAN::deliverDownlink(int fPort, uint8_t* data, int size) {
+    if (_mode == Mode::SYNC) {
+        this->runDownlinkCallback(fPort, data, size);
+        return;
+    }
+
+    if (size > MAX_LEN_PAYLOAD) {
+        ESP_LOGE(LogTag, "Downlink dropped: %d bytes, limit of %d", size, MAX_LEN_PAYLOAD);
+        return;
+    }
+
+    Downlink downlink = {};
+    downlink.fPort = fPort;
+    downlink.size = size;
+    memcpy(downlink.data, data, size);
+
+    // The callback may start in the other core right away, and must read the state of its own downlink
+    this->publishState();
+
+    // Counted before the queue, so the deep sleep never misses a downlink on the way
+    _pendingDownlinks++;
+
+    // No wait: LMIC never stops because of a slow callback
+    if (xQueueSend(_downlinkQueue, &downlink, 0) != pdPASS) {
+        _pendingDownlinks--;
+        ESP_LOGE(LogTag, "Downlink on fPort %d dropped: queue full", fPort);
+    }
+}
+
 void LoRaWAN::finishConfirmedUplink() {
     xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
 
@@ -206,14 +249,11 @@ void LoRaWAN::onLmicEvent(void* userData, ev_t ev) {
             if (LMIC.dataLen > 0) {
                 ESP_LOGD(LogTag, "EV_RECEIVED_DOWNLINK");
 
-                // Execute the callback of this instance, if one was set, with received data
-                if (instance->_downlinkCallback) {
-                    // FPort is in LMIC.frame[LMIC.dataBeg - 1]
-                    int fport = (LMIC.dataBeg > 0) ? LMIC.frame[LMIC.dataBeg - 1] : 0;
+                // FPort is in LMIC.frame[LMIC.dataBeg - 1]
+                const int fport = (LMIC.dataBeg > 0) ? LMIC.frame[LMIC.dataBeg - 1] : 0;
 
-                    // Execute callback with received data (data starts at LMIC.frame + LMIC.dataBeg and has length LMIC.dataLen)
-                    instance->_downlinkCallback(fport, LMIC.frame + LMIC.dataBeg, LMIC.dataLen);
-                }
+                // Data starts at LMIC.frame + LMIC.dataBeg and has length LMIC.dataLen
+                instance->deliverDownlink(fport, LMIC.frame + LMIC.dataBeg, LMIC.dataLen);
             }
 
             // Mark the uplink completed only after delivering the downlink, so whoever waits for it already sees it
@@ -429,13 +469,265 @@ bool LoRaWAN::sendPacket(uint8_t fPort, const uint8_t* data, uint8_t packetSize,
     return queued;
 }
 
+bool LoRaWAN::transmit(uint8_t fPort, const uint8_t* data, uint8_t packetSize, bool confirmed) {
+    bool queued = false;
+
+    // Waits without the mutex: the RX windows of the last uplink only close while loop() runs
+    this->waitUplinkCompleted();
+
+    xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
+
+    do {
+        // Another task may have sent an uplink between the wait and the mutex
+        if (LMIC.opmode & OP_TXRXPEND) {
+            ESP_LOGE(LogTag, "Uplink dropped: LMIC still has a TX/RX pending");
+            break;
+        }
+
+        if (!_isLastUplinkCompleted) {
+            ESP_LOGE(LogTag, "Uplink dropped: last uplink did not finish its RX windows");
+            break;
+        }
+
+        // LMIC copies the data to its own buffer
+        queued = this->sendPacket(fPort, data, packetSize, confirmed);
+
+        // The payload of this unconfirmed uplink may already carry the last attempts, the next ones must not repeat them
+        if (queued && !confirmed) {
+            RtcState.uplinkAttemptsValid = false;
+        }
+    } while(0);
+
+    xSemaphoreGiveRecursive(_lmicMutex);
+
+    return queued;
+}
+
+/*=========================================== Asynchronous mode =========================================*/
+bool LoRaWAN::isDelegated() const {
+    return _mode == Mode::ASYNC && xTaskGetCurrentTaskHandle() != _radioTaskHandle;
+}
+
+bool LoRaWAN::startTasks() {
+    // Queues first: the tasks use them as soon as they start
+    if (_commandQueue == nullptr) {
+        _commandQueue = xQueueCreate(LORAWAN_ASYNC_COMMAND_QUEUE_LENGTH, sizeof(Command));
+    }
+    if (_downlinkQueue == nullptr) {
+        _downlinkQueue = xQueueCreate(LORAWAN_ASYNC_DOWNLINK_QUEUE_LENGTH, sizeof(Downlink));
+    }
+    if (_commandQueue == nullptr || _downlinkQueue == nullptr) {
+        ESP_LOGE(LogTag, "Failed to create the queues of the asynchronous mode");
+        return false;
+    }
+
+    // Each resource is created only once, so a later configure() retries only what failed
+    if (_dispatchTaskHandle == nullptr) {
+        xTaskCreatePinnedToCore(
+            LoRaWAN::dispatchTask, "LoRaWAN Dispatch", LORAWAN_ASYNC_DISPATCH_STACK_SIZE, this,
+            LORAWAN_ASYNC_DISPATCH_PRIORITY, &_dispatchTaskHandle, LORAWAN_ASYNC_DISPATCH_CORE
+        );
+    }
+    if (_radioTaskHandle == nullptr) {
+        xTaskCreatePinnedToCore(
+            LoRaWAN::radioTask, "LoRaWAN Radio", LORAWAN_ASYNC_RADIO_STACK_SIZE, this,
+            LORAWAN_ASYNC_RADIO_PRIORITY, &_radioTaskHandle, LORAWAN_ASYNC_RADIO_CORE
+        );
+    }
+    if (_dispatchTaskHandle == nullptr || _radioTaskHandle == nullptr) {
+        ESP_LOGE(LogTag, "Failed to create the tasks of the asynchronous mode");
+        return false;
+    }
+
+    return true;
+}
+
+bool LoRaWAN::sendCommand(const Command& command) {
+    if (_commandQueue == nullptr || _radioTaskHandle == nullptr) {
+        ESP_LOGE(LogTag, "Command %u dropped: call configure() first", static_cast<unsigned>(command.type));
+        return false;
+    }
+
+    // Only an uplink may be dropped: a lost sleep would keep the device awake without notice
+    const TickType_t timeout = command.type == Command::Type::UPLINK ? pdMS_TO_TICKS(LORAWAN_ASYNC_COMMAND_TIMEOUT_MS) : portMAX_DELAY;
+
+    // Counted before the queue, so isTxReady() never sees it empty with a command on the way
+    _pendingCommands++;
+
+    if (xQueueSend(_commandQueue, &command, timeout) != pdPASS) {
+        _pendingCommands--;
+        ESP_LOGE(LogTag, "Command %u dropped: queue full", static_cast<unsigned>(command.type));
+        return false;
+    }
+
+    return true;
+}
+
+bool LoRaWAN::runRequest(const Command& command) {
+    bool result = false;
+
+    // One request at a time: the semaphore and the result are shared
+    xSemaphoreTake(_requestMutex, portMAX_DELAY);
+
+    // Only configure() creates the tasks: a join before it has nothing to run on
+    const bool isStarted = command.type != Command::Type::CONFIGURE || this->startTasks();
+
+    // Waits for the radio task without holding the LMIC mutex
+    if (isStarted && this->sendCommand(command)) {
+        xSemaphoreTake(_requestDone, portMAX_DELAY);
+        result = _requestResult;
+    }
+
+    xSemaphoreGive(_requestMutex);
+
+    return result;
+}
+
+void LoRaWAN::publishState() {
+    // Read before the copy: a flag never tells about an event that the published state does not have yet
+    const bool isUplinkCompleted = _isLastUplinkCompleted;
+    const bool isReady = this->isTxReady();
+    const bool isDeviceConnected = this->isConnected();
+
+    // Spinlock: a reader in the other core never gets half of the old state and half of the new one
+    portENTER_CRITICAL(&_publishedStateLock);
+    _publishedState = RtcState;
+    portEXIT_CRITICAL(&_publishedStateLock);
+
+    _publishedConnected = isDeviceConnected;
+    _publishedUplinkCompleted = isUplinkCompleted;
+    _publishedTxReady = isReady;
+}
+
+void LoRaWAN::sleepWhenIdle() {
+    // Read before the queue: a callback that ends now has already queued its uplinks
+    const bool hasPendingDownlinks = _pendingDownlinks > 0;
+
+    // Uplinks sent by the callback after sleepDevice() also go before the sleep
+    const bool isIdle = this->isTxReady() && uxQueueMessagesWaiting(_commandQueue) == 0;
+
+    if (!isIdle) {
+        _idleSince = xTaskGetTickCount();
+        return;
+    }
+
+    // A blocked callback does not keep the device awake forever
+    const bool isTimeout = (xTaskGetTickCount() - _idleSince) >= pdMS_TO_TICKS(LORAWAN_ASYNC_DISPATCH_TIMEOUT_MS);
+    if (hasPendingDownlinks && !isTimeout) {
+        return;
+    }
+
+    if (hasPendingDownlinks) {
+        ESP_LOGW(LogTag, "Sleeping with downlinks still pending after %d ms", LORAWAN_ASYNC_DISPATCH_TIMEOUT_MS);
+    }
+
+    // Only returns if the sleep fails
+    _isSleepRequested = false;
+    this->sleepDevice(_sleepCommand.sleepDurationMs, _sleepCommand.radioOnInSleep);
+}
+
+void LoRaWAN::executeCommand(const Command& command) {
+    // In the radio task, the public methods use LMIC directly
+    switch (command.type) {
+        case Command::Type::CONFIGURE:
+            _requestResult = this->configure(
+                command.spreadFactor, command.txPower, command.adrMode, command.checkLinkMode, command.clockResyncIntervalSec
+            );
+            break;
+
+        case Command::Type::JOIN:
+            if (_isConfigured) {
+                _requestResult = this->iniciateJoin();
+            } else {
+                _requestResult = false;
+                ESP_LOGE(LogTag, "Join not started: configure() did not succeed");
+            }
+            break;
+
+        case Command::Type::UPLINK:
+            // Before the join, LMIC would accept the uplink and start a join by itself, and the queue would stop until it ended
+            if (_isConfigured && this->isConnected()) {
+                this->transmit(command.fPort, command.data, command.packetSize, command.confirmed);
+            } else {
+                ESP_LOGE(LogTag, "Uplink dropped: the device is not joined");
+            }
+            break;
+
+        case Command::Type::SLEEP:
+            // Not now: sleepWhenIdle() sleeps after the callbacks and the uplinks they send
+            _sleepCommand = command;
+            _isSleepRequested = true;
+            _idleSince = xTaskGetTickCount();
+            break;
+    }
+}
+
+void LoRaWAN::radioTask(void* pvParameters) {
+    LoRaWAN* instance = static_cast<LoRaWAN*>(pvParameters);
+    Command command;
+
+    while (true) {
+        // Commands wait in the queue until the RX windows of the last uplink close
+        if (instance->isTxReady()) {
+            if (xQueueReceive(instance->_commandQueue, &command, pdMS_TO_TICKS(1)) == pdPASS) {
+                instance->executeCommand(command);
+
+                // Published before the end of the command, so its caller already reads the new values
+                instance->publishState();
+                instance->_pendingCommands--;
+
+                if (command.type == Command::Type::CONFIGURE || command.type == Command::Type::JOIN) {
+                    xSemaphoreGive(instance->_requestDone);
+                }
+            }
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+
+        // LMIC only exists after the first configure()
+        if (instance->_isConfigured) {
+            instance->loop();
+        }
+
+        if (instance->_isSleepRequested) {
+            instance->sleepWhenIdle();
+        }
+    }
+}
+
+void LoRaWAN::dispatchTask(void* pvParameters) {
+    LoRaWAN* instance = static_cast<LoRaWAN*>(pvParameters);
+    Downlink downlink;
+
+    while (true) {
+        if (xQueueReceive(instance->_downlinkQueue, &downlink, portMAX_DELAY) == pdPASS) {
+            instance->runDownlinkCallback(downlink.fPort, downlink.data, downlink.size);
+            instance->_pendingDownlinks--;
+        }
+    }
+}
+
 /*=========================================== LoRaWAN class ==============================================*/
 
-LoRaWAN::LoRaWAN(SPIClass* spiHandler): _spiHandler(spiHandler) {
+LoRaWAN::LoRaWAN(SPIClass* spiHandler, Mode mode): _spiHandler(spiHandler), _mode(mode) {
     // Recursive: public methods call each other (e.g. iniciateJoin() -> loop()) holding the mutex
     _lmicMutex = xSemaphoreCreateRecursiveMutex();
     if (_lmicMutex == NULL) {
         ESP_LOGE(LogTag, "Failed to create the LMIC mutex");
+    }
+
+    _callbackMutex = xSemaphoreCreateMutex();
+    if (_callbackMutex == NULL) {
+        ESP_LOGE(LogTag, "Failed to create the callback mutex");
+    }
+
+    // The tasks and queues are created later, in configure(): this constructor may run before setup()
+    if (_mode == Mode::ASYNC) {
+        _requestMutex = xSemaphoreCreateMutex();
+        _requestDone = xSemaphoreCreateBinary();
+        if (_requestMutex == NULL || _requestDone == NULL) {
+            ESP_LOGE(LogTag, "Failed to create the semaphores of the asynchronous mode");
+        }
     }
 }
 
@@ -530,6 +822,18 @@ void LoRaWAN::setPacketSize(uint16_t packetSize) {
 }
 
 bool LoRaWAN::configure(uint8_t spreadFactor, uint32_t txPower, bool adrMode, bool checkLinkMode, uint32_t clockResyncIntervalSec) {
+    // Another task of Mode::ASYNC: the radio task runs this same method
+    if (this->isDelegated()) {
+        Command command = {};
+        command.type = Command::Type::CONFIGURE;
+        command.spreadFactor = spreadFactor;
+        command.txPower = txPower;
+        command.adrMode = adrMode;
+        command.checkLinkMode = checkLinkMode;
+        command.clockResyncIntervalSec = clockResyncIntervalSec;
+        return this->runRequest(command);
+    }
+
     bool configured = false;
 
     xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
@@ -608,6 +912,7 @@ bool LoRaWAN::configure(uint8_t spreadFactor, uint32_t txPower, bool adrMode, bo
         RtcState.configuredDataRate = spreadFactor;
         RtcState.configuredTxPower = _txPower;
 
+        _isConfigured = true;
         configured = true;
     } while(0);
 
@@ -617,15 +922,29 @@ bool LoRaWAN::configure(uint8_t spreadFactor, uint32_t txPower, bool adrMode, bo
 }
 
 void LoRaWAN::loop() {
+    // Only the radio task runs LMIC in Mode::ASYNC
+    if (this->isDelegated()) {
+        return;
+    }
+
     xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
 
     // Process LMIC events
     os_runloop_once();
 
     xSemaphoreGiveRecursive(_lmicMutex);
+
+    // Also during the join, when iniciateJoin() calls this method in the radio task
+    if (_mode == Mode::ASYNC) {
+        this->publishState();
+    }
 }
 
 bool LoRaWAN::hasValidSession() {
+    if (this->isDelegated()) {
+        return _publishedConnected;
+    }
+
     u4_t netid = 0;
     devaddr_t devaddr = 0;
     u1_t nwkKey[16] = {0};
@@ -650,6 +969,13 @@ bool LoRaWAN::hasValidSession() {
 }
 
 bool LoRaWAN::iniciateJoin() {
+    // Blocks only the caller: the join runs in the radio task
+    if (this->isDelegated()) {
+        Command command = {};
+        command.type = Command::Type::JOIN;
+        return this->runRequest(command);
+    }
+
     bool joined = false;
 
     // Held for the whole join: loop() takes it again (recursive) and no other task touches LMIC meanwhile
@@ -713,6 +1039,10 @@ bool LoRaWAN::iniciateJoin() {
 }
 
 bool LoRaWAN::isConnected() {
+    if (this->isDelegated()) {
+        return _publishedConnected;
+    }
+
     xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
 
     // Check if there is a valid LMIC session.
@@ -724,58 +1054,52 @@ bool LoRaWAN::isConnected() {
 }
 
 bool LoRaWAN::uplink(const uint8_t* data) {
-    bool queued = false;
+    return this->uplink(_port, data, _packetSize);
+}
 
-    // Waits without the mutex: the RX windows of the last uplink only close while loop() runs
-    this->waitUplinkCompleted();
+bool LoRaWAN::uplink(uint8_t fPort, const uint8_t* data, uint16_t packetSize) {
+    // 0 means that setFPort() was not called or rejected the last FPort
+    if (fPort < 1 || fPort > MAX_APPLICATION_FPORT) {
+        ESP_LOGE(
+            LogTag, "Uplink dropped: invalid fPort %u (1 to %u; %u is reserved for clock sync)",
+            fPort, MAX_APPLICATION_FPORT, CLOCK_SYNC_FPORT
+        );
+        return false;
+    }
 
-    xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
+    if (data == nullptr || packetSize > MAX_LEN_PAYLOAD) {
+        ESP_LOGE(LogTag, "Uplink dropped: null data or size %u over %d bytes", packetSize, MAX_LEN_PAYLOAD);
+        return false;
+    }
 
-    do {
-        // Only setFPort() sets an application fPort; 0 means none was set or the last one was rejected
-        if (_port < 1 || _port > MAX_APPLICATION_FPORT) {
-            ESP_LOGE(
-                LogTag, "Uplink dropped: no application fPort set (1 to %u; %u is reserved for clock sync)",
-                MAX_APPLICATION_FPORT, CLOCK_SYNC_FPORT
-            );
-            break;
-        }
+    // The radio task sends the copy when the radio is free
+    if (this->isDelegated()) {
+        Command command = {};
+        command.type = Command::Type::UPLINK;
+        command.fPort = fPort;
+        command.packetSize = static_cast<uint8_t>(packetSize);
+        command.confirmed = _confirmedMode;
+        memcpy(command.data, data, packetSize);
+        return this->sendCommand(command);
+    }
 
-        // Another task may have sent an uplink between the wait and the mutex
-        if (LMIC.opmode & OP_TXRXPEND) {
-            ESP_LOGE(LogTag, "Uplink dropped: LMIC still has a TX/RX pending");
-            break;
-        }
-
-        if (!_isLastUplinkCompleted) {
-            ESP_LOGE(LogTag, "Uplink dropped: last uplink did not finish its RX windows");
-            break;
-        }
-
-        if (data == nullptr || _packetSize > MAX_LEN_PAYLOAD) {
-            ESP_LOGE(LogTag, "Uplink dropped: null data or size %u over %d bytes", _packetSize, MAX_LEN_PAYLOAD);
-            break;
-        }
-
-        // LMIC copies the data to its own buffer
-        queued = this->sendPacket(_port, data, static_cast<uint8_t>(_packetSize), _confirmedMode);
-
-        // The payload of this unconfirmed uplink may already carry the last attempts, the next ones must not repeat them
-        if (queued && !_confirmedMode) {
-            RtcState.uplinkAttemptsValid = false;
-        }
-    } while(0);
-
-    xSemaphoreGiveRecursive(_lmicMutex);
-
-    return queued;
+    return this->transmit(fPort, data, static_cast<uint8_t>(packetSize), _confirmedMode);
 }
 
 bool LoRaWAN::isLastUplinkCompleted() {
+    // An uplink still in the command queue is not completed either
+    if (this->isDelegated()) {
+        return _pendingCommands == 0 && _publishedUplinkCompleted;
+    }
+
     return _isLastUplinkCompleted;
 }
 
 bool LoRaWAN::isTxReady() {
+    if (this->isDelegated()) {
+        return _pendingCommands == 0 && _publishedTxReady;
+    }
+
     xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
 
     // OP_POLL and OP_TXDATA: LMIC still has its own uplink scheduled and would refuse a new one (TX_BUSY)
@@ -796,7 +1120,9 @@ void LoRaWAN::waitUplinkCompleted() {
 }
 
 void LoRaWAN::setCallback(LoRaWANCallback callback){
+    xSemaphoreTake(_callbackMutex, portMAX_DELAY);
     _downlinkCallback = callback;
+    xSemaphoreGive(_callbackMutex);
 }
 
 void LoRaWAN::saveStates() {
@@ -926,6 +1252,16 @@ void LoRaWAN::setRadioStandby() {
 }
 
 void LoRaWAN::sleepDevice(unsigned long sleepDurationMs, bool radioOnInSleep){
+    // The command goes after the uplinks already queued. Without the radio task, LMIC was never configured and the caller sleeps itself
+    if (this->isDelegated() && _radioTaskHandle != nullptr) {
+        Command command = {};
+        command.type = Command::Type::SLEEP;
+        command.sleepDurationMs = sleepDurationMs;
+        command.radioOnInSleep = radioOnInSleep;
+        this->sendCommand(command);
+        return;
+    }
+
     // Set a timer to wake up the device after the specified sleep duration (in milliseconds)
     if (sleepDurationMs > 0) {
         if (esp_sleep_enable_timer_wakeup(sleepDurationMs * 1000ULL) != ESP_OK) {
@@ -934,6 +1270,12 @@ void LoRaWAN::sleepDevice(unsigned long sleepDurationMs, bool radioOnInSleep){
         }
     } else {
         ESP_LOGW(LogTag, "No sleep duration: device sleeps until an external wake-up");
+    }
+
+    // Without a configured LMIC there is nothing to save or turn off, and the session in RTC memory stays as it is
+    if (!_isConfigured) {
+        ESP_LOGW(LogTag, "Entering deep sleep without a configured radio");
+        esp_deep_sleep_start();
     }
 
     // Wait for uplink to be completed before sleep, without the mutex (no-op if the caller already waited)
@@ -964,5 +1306,17 @@ void LoRaWAN::sleepDevice(unsigned long sleepDurationMs, bool radioOnInSleep){
 }
 
 LoRaWAN::LoRaWANState LoRaWAN::getDeviceState(){
-    return RtcState;
+    LoRaWANState state;
+
+    if (this->isDelegated()) {
+        portENTER_CRITICAL(&_publishedStateLock);
+        state = _publishedState;
+        portEXIT_CRITICAL(&_publishedStateLock);
+    } else {
+        xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
+        state = RtcState;
+        xSemaphoreGiveRecursive(_lmicMutex);
+    }
+
+    return state;
 }

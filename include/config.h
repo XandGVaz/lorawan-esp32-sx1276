@@ -2,7 +2,7 @@
 
 /**
  * @file config.h
- * @brief Compile-time configuration: radio pins and AU915 dwell time.
+ * @brief Compile-time configuration: radio pins, AU915 dwell time, and tasks and queues of the asynchronous mode.
  */
 
 /*
@@ -44,4 +44,38 @@
 
 #if LORAWAN_DWELL_TIME != false && LORAWAN_DWELL_TIME != true
 #error "LORAWAN_DWELL_TIME must be true or false"
+#endif
+
+/*
+    Asynchronous mode: queues and tasks created by the library. The synchronous mode does not use them
+*/
+#ifndef LORAWAN_ASYNC_COMMAND_QUEUE_LENGTH
+#define LORAWAN_ASYNC_COMMAND_QUEUE_LENGTH 4  ///< Commands (uplinks, sleep) waiting for the radio task
+#endif
+#ifndef LORAWAN_ASYNC_COMMAND_TIMEOUT_MS
+#define LORAWAN_ASYNC_COMMAND_TIMEOUT_MS 1000  ///< Longest wait of uplink() for a free place in the command queue
+#endif
+#ifndef LORAWAN_ASYNC_RADIO_STACK_SIZE
+#define LORAWAN_ASYNC_RADIO_STACK_SIZE 4096  ///< Stack of the radio task, in bytes
+#endif
+#ifndef LORAWAN_ASYNC_RADIO_PRIORITY
+#define LORAWAN_ASYNC_RADIO_PRIORITY 4  ///< Priority of the radio task; a low one makes the device miss RX windows
+#endif
+#ifndef LORAWAN_ASYNC_RADIO_CORE
+#define LORAWAN_ASYNC_RADIO_CORE 1  ///< Core of the radio task
+#endif
+#ifndef LORAWAN_ASYNC_DOWNLINK_QUEUE_LENGTH
+#define LORAWAN_ASYNC_DOWNLINK_QUEUE_LENGTH 4  ///< Downlinks waiting for the callback
+#endif
+#ifndef LORAWAN_ASYNC_DISPATCH_TIMEOUT_MS
+#define LORAWAN_ASYNC_DISPATCH_TIMEOUT_MS 2000  ///< Longest wait for the pending callbacks before the deep sleep
+#endif
+#ifndef LORAWAN_ASYNC_DISPATCH_STACK_SIZE
+#define LORAWAN_ASYNC_DISPATCH_STACK_SIZE 4096  ///< Stack of the dispatch task, which runs the downlink callback, in bytes
+#endif
+#ifndef LORAWAN_ASYNC_DISPATCH_PRIORITY
+#define LORAWAN_ASYNC_DISPATCH_PRIORITY 2  ///< Priority of the dispatch task
+#endif
+#ifndef LORAWAN_ASYNC_DISPATCH_CORE
+#define LORAWAN_ASYNC_DISPATCH_CORE 1  ///< Core of the dispatch task
 #endif
