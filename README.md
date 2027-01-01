@@ -87,6 +87,8 @@ void loop() {
 }
 ```
 
+For a complete program, with logs and a downlink callback, start from the simplest example: [`basic_otaa`](https://github.com/XandGVaz/lorawan-esp32-sx1276/blob/main/examples/basic_otaa/main.cpp). See [Examples](#examples) to build it and for the others.
+
 ## Configuration
 
 ### Compile time
@@ -180,116 +182,19 @@ pio run -d examples -e basic_otaa -t upload -t monitor
 
 ## Architecture
 
-### Layers
-
-```text
-Application        your code: sensors, payloads, decisions
-    |
-LoRaWAN            this library: session, clock, sub-band, sleep, modes
-    |
-MCCI LMIC          LoRaWAN MAC: join, RX windows, MAC commands, ADR
-    |
-LMIC HAL + SPI     registers and DIO interrupts
-    |
-SX1276             radio
-```
-
-LMIC has two limits that explain both modes:
-
-- **It is cooperative.** Nothing happens by itself: transmissions, RX windows and events only move forward when `loop()` runs. A late `loop()` loses downlinks.
-- **It is not thread-safe.** Two tasks cannot be inside it at the same time.
-
-The modes differ in **who runs LMIC** and in **how the other tasks are kept out of it**:
-
-| | `Mode::SYNC` (default) | `Mode::ASYNC` |
-| --- | --- | --- |
-| Who runs LMIC | The task that calls the method | Only the radio task of the library |
-| Who calls `loop()` | Your application | The radio task |
-| Protection of LMIC | Recursive mutex | A single owner task, and queues |
-| `uplink()` | Waits for the previous uplink, then gives the packet to LMIC | Copies the packet to a queue and returns |
-| `iniciateJoin()` | Blocks the caller **and every task that calls the library** | Blocks only the caller |
-| State queries, such as `isConnected()` | Wait for the mutex | Read the last published value, without waiting for LMIC |
-| Downlink callback | Inside the LMIC event: must not block | In the dispatch task: may block |
-| `sleepDevice()` | Sleeps before returning | Queues the request and returns |
-| Extra memory | None | Two task stacks and two queues |
+LMIC, the LoRaWAN stack below this library, is not thread-safe. The mode, chosen in the constructor, defines how your tasks share it:
 
 ```cpp
-static LoRaWAN Device(&SPI);                         // synchronous
+static LoRaWAN Device(&SPI);                         // synchronous (default)
 static LoRaWAN Device(&SPI, LoRaWAN::Mode::ASYNC);   // asynchronous
 ```
 
-### Synchronous mode (default)
+- **Synchronous (default): blocking.** Each method runs LMIC in the task that called it, under a **recursive mutex**. While one task uses the library, the others wait, including during the whole join. Your application calls `loop()`.
+- **Asynchronous.** The library creates a radio task, the only one that runs LMIC, and a task for your callback. `uplink()` only copies the packet to a queue. `configure()` and `iniciateJoin()` block only the task that called them.
 
-**This mode is blocking.** The library creates no tasks. Each method runs LMIC in the task that called it, protected by one **recursive mutex**.
+Use the synchronous mode with one task, or to control the tasks yourself. Use the asynchronous mode when several tasks send uplinks or when the callback needs time.
 
-```text
-Task A: loop() ------+
-                     +--> recursive mutex --> LMIC --> SX1276
-Task B: uplink() ----+                          |
-  (waits while A holds the mutex)               v
-                                        downlink callback
-                                        (in the task that runs loop())
-```
-
-How the mutex works:
-
-- **It blocks other tasks.** A method takes the mutex with no time limit. If another task holds it, the caller stays blocked until it is released.
-- **It is recursive, so a task does not block itself.** The same task can take it again. This is needed because the methods call each other (`iniciateJoin()` calls `loop()`) and because the callback runs with the mutex already taken.
-- **It is usually held for a short time**, such as one pass of `loop()`.
-- **The join is the exception.** `iniciateJoin()` holds the mutex during the whole join and the clock sync uplink. Any other task that calls a method that needs LMIC waits for all that time, which can be many seconds.
-
-Two waits do not hold the mutex, because they depend on `loop()` running in another task: `waitUplinkCompleted()` and the first part of `uplink()`. So, **in the task that calls `loop()`, check `isTxReady()` before `uplink()` or `sleepDevice()`**. Otherwise the task waits for an event that only it could process.
-
-An uplink, step by step:
-
-1. `uplink()` waits for the previous uplink to end and takes the mutex.
-2. LMIC copies the packet, and `uplink()` returns. The transmission is not finished.
-3. Your calls to `loop()` transmit and open RX1 and RX2. The network sets the delay: 1 s and 2 s by default.
-4. If there is a downlink, `loop()` runs the callback.
-5. `isLastUplinkCompleted()` becomes true.
-
-Use this mode when the application has one task, or when you want to control the tasks yourself, as in the `freertos_tasks` example.
-
-### Asynchronous mode
-
-The first `configure()` creates two tasks and two queues inside the `LoRaWAN` object:
-
-```text
-Your tasks                     Radio task (only owner of LMIC)
-----------                     -------------------------------
-configure()    --+
-iniciateJoin() --+-- command --> runs one command when the
-uplink()       --+   queue      radio is free, and runs loop()
-sleepDevice()  --+                  |              |
-                                    |              +--> LMIC --> SX1276
-isConnected()    <-- published -----+
-isTxReady()          values         |
-getDeviceState()                    | downlink queue
-                                    v
-                               Dispatch task
-                               -------------
-                               runs the downlink callback
-```
-
-- **Radio task**: the only one that runs LMIC. About every 1 ms it runs the LMIC events. It takes a command from the queue only when the previous uplink has closed its RX windows.
-- **Command queue**: first in, first out. `uplink()` and `sleepDevice()` copy their data to it and return. If it is full, `uplink()` waits at most `LORAWAN_ASYNC_COMMAND_TIMEOUT_MS` and then returns `false`. The other methods wait for a free place, because losing a sleep or a join would go unnoticed.
-- **Commands with an answer**: `configure()` and `iniciateJoin()` also go through the queue, but the caller waits for the result. Only that task waits.
-- **Published values**: after each pass, the radio task publishes the connection, the radio availability and the device state. The other tasks read these copies, so they never wait for LMIC, not even during a join.
-- **Dispatch task**: runs the callback with its own copy of the downlink. A slow callback does not delay the RX windows. If the downlink queue fills up, new downlinks are dropped with an error in the log.
-
-An uplink, step by step:
-
-1. `uplink()` checks the FPort and the size, copies the packet to the queue and returns `true`. **This means queued, not transmitted.** If the device is not joined when its turn comes, the uplink is dropped with an error in the log.
-2. When the radio is free, the radio task takes the packet and gives it to LMIC.
-3. The radio task transmits, opens RX1 and RX2 and processes the events.
-4. If there is a downlink, its copy goes to the downlink queue, and the dispatch task runs the callback.
-5. With no other command waiting, `isLastUplinkCompleted()` and `isTxReady()` become true.
-
-`sleepDevice()` asks for the sleep and returns. The radio task sleeps when the queue is empty, the radio is free and the callbacks ended. So an uplink sent by a callback still goes out before the sleep. A callback that takes more than `LORAWAN_ASYNC_DISPATCH_TIMEOUT_MS` is interrupted. Tasks that keep sending uplinks delay the sleep: stop them before calling `sleepDevice()`.
-
-The recursive mutex still exists in this mode, but the radio task is the only one that uses it, so your tasks do not wait for it. Four methods are exceptions: `saveStates()`, `restoreStates()`, `lockRadioPinsForSleep()` and `unlockRadioPinsAfterSleep()`. They do not go through the queue, and the library already calls them when needed: do not call them in this mode.
-
-Use this mode when several tasks send uplinks, when a task cannot stop during the join, or when the callback needs time.
+**[Architecture in detail](docs/architecture.md)**: diagrams, comparison of the modes, and each step of an uplink.
 
 ## Rules of use
 

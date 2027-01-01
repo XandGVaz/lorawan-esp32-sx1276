@@ -30,6 +30,8 @@ pio run -d examples   # builds all the examples
 doxygen               # generates doxygen/html; warnings are errors
 ```
 
+The figures of `docs/architecture.md` are written in TikZ, in `docs/figures`. After changing one, run `docs/figures/build.sh` to build its SVG in `docs/images`.
+
 If the change affects the radio, the join, the RX windows or the deep sleep, test it on a board too. The automatic checks only compile the code. Say in the pull request which board and network server you used, or that you could not test.
 
 ## Commits

@@ -1,0 +1,23 @@
+\documentclass[border=4mm]{standalone}
+\input{style.tex}
+\begin{document}
+\begin{tikzpicture}
+  \node[app, minimum width=36mm] (a) at (0,1.5) {\textbf{Task A}\\\code{loop()}};
+  \node[app, minimum width=36mm] (b) at (0,-1.5) {\textbf{Task B}\\\code{uplink()}};
+
+  \node[lib, minimum width=27mm] (m) at (5.4,0) {\textbf{Recursive}\\\textbf{mutex}};
+  \node[lib, minimum width=27mm] (l) at (9.6,0) {\textbf{MCCI LMIC}\\\note{not thread-safe}};
+  \node[radio, minimum width=22mm] (r) at (13.9,0) {\textbf{SX1276}};
+
+  \begin{scope}[on background layer]
+    \node[frame, fit=(a)(b), label={[font=\small]below:Application}] (fa) {};
+    \node[frame, fit=(m)(l), label={[font=\small]above:\texttt{LoRaWAN}, \texttt{Mode::SYNC}}] (fl) {};
+  \end{scope}
+
+  \draw[flow, libc] (a.east) -- node[lbl, above=2pt, fill=none, sloped] {owns it} (m.150);
+  \draw[flow, waitc, densely dashed] (b.east) -- node[lbl, below=2pt, fill=none, sloped] {blocked} (m.210);
+  \draw[flow] (m) -- (l);
+  \draw[both] (l) -- node[lbl, above=2pt, fill=none] {SPI, DIO} (r);
+  \draw[flow, appc] (l.north) -- ++(0,2.1) -| node[lbl, pos=0.25] {downlink callback, in the task that runs \code{loop()}} (a.north);
+\end{tikzpicture}
+\end{document}
