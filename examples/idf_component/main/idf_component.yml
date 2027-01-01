@@ -1,4 +1,5 @@
 dependencies:
   lorawan-esp32-sx1276:
     # In your project, replace the path with: git: https://github.com/XandGVaz/lorawan-esp32-sx1276.git
+    # With a path, the folder of the library must be named lorawan-esp32-sx1276
     path: ../../..
