@@ -294,6 +294,9 @@ void LoRaWAN::onLmicEvent(void* userData, ev_t ev) {
             break;
 
         case EV_TXCANCELED:
+            // No EV_TXCOMPLETE comes for a canceled uplink: without this, isTxReady() would stay false forever
+            instance->_isConfirmedUplinkPending = false;
+            instance->_isLastUplinkCompleted = true;
             ESP_LOGW(LogTag, "EV_TXCANCELED");
             break;
 
