@@ -60,7 +60,7 @@ docs: explain the sub-band numbering
 - Put the code that depends on the framework behind `LORAWAN_FRAMEWORK_ARDUINO` or `LORAWAN_FRAMEWORK_ESPIDF`, and keep the rest free of Arduino functions.
 - In the asynchronous mode, only the radio task may run LMIC: a new public method must send a command or read a published value when `isDelegated()` is true.
 - If you add a compile-time setting, add it to `include/config.h`, `Kconfig` and `CMakeLists.txt` too.
-- If you add a setting, put it in the correct table of the README: compile time or run time.
+- If you add a setting, put it in the correct table of `CONFIGURATION.md`: compile time or run time.
 
 ## Scope
 

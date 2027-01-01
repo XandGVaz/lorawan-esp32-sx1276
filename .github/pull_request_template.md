@@ -10,4 +10,4 @@
 ## Checklist
 
 - [ ] No real keys in the code or in the logs
-- [ ] README tables updated, if a setting changed
+- [ ] `CONFIGURATION.md` tables updated, if a setting changed
