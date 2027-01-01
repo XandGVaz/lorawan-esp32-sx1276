@@ -11,7 +11,7 @@ A LoRaWAN Class A device library for the **ESP32** with a **Semtech SX1276** rad
 | Microcontroller | ESP32 | Uses ESP32 RTC memory, deep sleep and FreeRTOS |
 | Radio | SX1276 | The build fails without `CFG_sx1276_radio` |
 | Region | AU915 | The build fails without `CFG_au915` |
-| Framework | Arduino, with PlatformIO | The examples are built with `espressif32 @ 6.7.0` |
+| Framework | Arduino or ESP-IDF, with PlatformIO | Detected at compile time; the build fails with any other. Built with `espressif32 @ 6.7.0` |
 
 **Other regions do not work by changing a flag.** The sub-bands, the RX2 window (923.3 MHz, DR8), the dwell time handling and the data rate limits are written for AU915.
 
@@ -26,6 +26,7 @@ The Arduino IDE is not supported: the region, the radio and the pins are build f
 - ADR, with the data rate and power kept in deep sleep
 - Choice of the AU915 sub-band
 - Two modes, chosen in the constructor: synchronous (default, blocking) and asynchronous (the library creates its own tasks and queues)
+- Arduino or ESP-IDF, detected at compile time, with the SPI handler of each one
 - SX1276 in Sleep or Standby while the ESP32 is in deep sleep
 
 ## Installation
@@ -47,6 +48,27 @@ build_flags =
 ```
 
 MCCI LMIC is installed automatically.
+
+### With ESP-IDF
+
+Use the same file with `framework = espidf`, and add this line to `sdkconfig.defaults`:
+
+```text
+CONFIG_FREERTOS_HZ=1000
+```
+
+The default tick of ESP-IDF, 10 ms, is too long to open the RX windows in time, so the build fails without it.
+
+The library detects the framework at compile time, and the constructor takes the SPI handler of that framework:
+
+| Framework | SPI handler | Example |
+| --- | --- | --- |
+| Arduino | `SPIClass*` | `static LoRaWAN Device(&SPI);` |
+| ESP-IDF | `spi_device_handle_t*` | `static spi_device_handle_t RadioSpi = NULL;`<br>`static LoRaWAN Device(&RadioSpi);` |
+
+In ESP-IDF, if the handle is `NULL`, `configure()` starts the SPI bus and creates the device. If your application already created the device, the library uses it: it needs SPI mode 0, `LORA_SS` as the chip select and a bus with DMA.
+
+All the other methods are the same in both frameworks. A pure `idf.py` project, without PlatformIO, is not supported.
 
 ## Quick start
 
@@ -104,6 +126,7 @@ Set these in `build_flags`. Changing any of them requires building and flashing 
 | `LORA_SS`, `LORA_RST` | If your board differs | 18, 14 | Chip select and reset |
 | `LORA_DIO0`, `LORA_DIO1`, `LORA_DIO2` | If your board differs | 26, 35, 34 | Radio interrupt pins |
 | `LORA_MOSI`, `LORA_MISO`, `LORA_SCK` | If your board differs | 27, 19, 5 | SPI pins; can also be set at run time |
+| `LORAWAN_SPI_HOST` | No | `SPI3_HOST` | ESP-IDF only: SPI bus that the library starts |
 | `LORAWAN_DWELL_TIME` | No | `false` | 400 ms uplink dwell time; **must match the network server** |
 
 These flags are only for the asynchronous mode, and all of them are optional:
@@ -177,6 +200,12 @@ pio run -d examples -e basic_otaa -t upload -t monitor
 | `runtime_settings` | Sub-band, data rate, power and ADR changed by a downlink |
 | `freertos_tasks` | Synchronous mode with your own radio task and queues |
 | `async_mode` | Asynchronous mode: several tasks send uplinks, and the callback sends another |
+
+With ESP-IDF, `espidf_otaa` is the equivalent of `basic_otaa`. It is a separate project:
+
+```bash
+pio run -d examples/espidf_otaa -t upload -t monitor
+```
 
 **Never commit real keys.**
 

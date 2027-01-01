@@ -11,10 +11,12 @@ LoRaWAN            this library: session, clock, sub-band, sleep, modes
     |
 MCCI LMIC          LoRaWAN MAC: join, RX windows, MAC commands, ADR
     |
-LMIC HAL + SPI     registers and DIO interrupts
+Hardware layer     SPI, DIO interrupts and time
     |
 SX1276             radio
 ```
+
+The hardware layer depends on the framework, detected at compile time in `include/framework.h`. With Arduino, it is the one of LMIC. With ESP-IDF, it is `src/hal_espidf.cpp`, which uses the `spi_master`, `gpio` and `esp_timer` drivers. Everything above it is the same code, in both modes.
 
 LMIC has two limits that explain both modes:
 

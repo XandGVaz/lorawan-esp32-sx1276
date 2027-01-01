@@ -21,6 +21,9 @@
 #ifndef LORA_SS
 #define LORA_SS 18  ///< SPI chip select, read by LMIC
 #endif
+#ifndef LORAWAN_SPI_HOST
+#define LORAWAN_SPI_HOST SPI3_HOST  ///< ESP-IDF only: SPI bus started by the library, the same one that Arduino uses by default
+#endif
 #ifndef LORA_RST
 #define LORA_RST 14  ///< Radio reset
 #endif
