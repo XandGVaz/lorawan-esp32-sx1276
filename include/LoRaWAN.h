@@ -176,6 +176,7 @@ class LoRaWAN{
     /**
      * @brief Start the join procedure to connect the LoRaWAN device to the network.
      * Blocks until the join succeeds (EV_JOINED) or all join attempts are exhausted (EV_JOIN_FAILED).
+     * A failed join is not retried in background: call this method again, after a delay.
      * Once joined, or with a valid session restored, sends the clock sync uplink on CLOCK_SYNC_FPORT when the clock
      * resync is due, and waits for its RX windows, so the clock is corrected before the first application uplink.
      * @note In Mode::SYNC the recursive mutex is held during the whole join, so any other task that calls the library waits too.

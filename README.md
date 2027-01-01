@@ -65,8 +65,9 @@ void setup() {
     Device.setFPort(1);
     Device.setPacketSize(sizeof(uint32_t));
 
-    if (Device.configure(DR_SF10, 14)) {
-        Device.iniciateJoin();
+    // A failed join is not retried by the library
+    while (!Device.configure(DR_SF10, 14) || !Device.iniciateJoin()) {
+        delay(60000);
     }
 }
 

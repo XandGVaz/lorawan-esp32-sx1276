@@ -186,6 +186,8 @@ void LoRaWAN::onLmicEvent(void* userData, ev_t ev) {
             break;
 
         case EV_JOINING:
+            // Without this, the next join would reset the channels: it would lose the sub-band and stop in an assert of LMIC
+            LMIC.initBandplanAfterReset = 0;
             ESP_LOGD(LogTag, "EV_JOINING");
             break;
 
@@ -484,6 +486,12 @@ bool LoRaWAN::transmit(uint8_t fPort, const uint8_t* data, uint8_t packetSize, b
             break;
         }
 
+        // LMIC would accept the uplink, start a join by itself and keep the packet pending until the join ended
+        if (!this->isConnected()) {
+            ESP_LOGE(LogTag, "Uplink dropped: the device is not joined");
+            break;
+        }
+
         if (!_isLastUplinkCompleted) {
             ESP_LOGE(LogTag, "Uplink dropped: last uplink did not finish its RX windows");
             break;
@@ -645,12 +653,7 @@ void LoRaWAN::executeCommand(const Command& command) {
             break;
 
         case Command::Type::UPLINK:
-            // Before the join, LMIC would accept the uplink and start a join by itself, and the queue would stop until it ended
-            if (_isConfigured && this->isConnected()) {
-                this->transmit(command.fPort, command.data, command.packetSize, command.confirmed);
-            } else {
-                ESP_LOGE(LogTag, "Uplink dropped: the device is not joined");
-            }
+            this->transmit(command.fPort, command.data, command.packetSize, command.confirmed);
             break;
 
         case Command::Type::SLEEP:
@@ -1013,6 +1016,11 @@ bool LoRaWAN::iniciateJoin() {
         }
 
         if (_isJoinFailed) {
+            // LMIC reports the failure but keeps sending join requests: stops it until the next iniciateJoin()
+            os_clearCallback(&LMIC.osjob);
+            os_radio(RADIO_RST);
+            LMIC.opmode &= ~(OP_JOINING | OP_TXRXPEND);
+
             ESP_LOGE(LogTag, "Join failed: all join attempts exhausted");
             break;
         }
