@@ -1,0 +1,28 @@
+{
+  "name": "lorawan-esp32-sx1276",
+  "version": "1.0.0",
+  "description": "LoRaWAN Class A node for ESP32 with an SX1276 radio in the AU915 region: OTAA join, uplinks, downlinks, clock sync and deep sleep with session persistence, on top of MCCI LMIC.",
+  "keywords": ["lorawan", "lora", "lmic", "lpwan", "esp32", "sx1276", "au915", "iot"],
+  "license": "MIT",
+  "authors": [
+    {
+      "name": "XandGVaz",
+      "url": "https://github.com/XandGVaz"
+    }
+  ],
+  "homepage": "https://xandgvaz.github.io/lorawan-esp32-sx1276/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/XandGVaz/lorawan-esp32-sx1276.git"
+  },
+  "dependencies": [
+    {
+      "owner": "mcci-catena",
+      "name": "MCCI LoRaWAN LMIC library",
+      "version": "5.0.1"
+    }
+  ],
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "headers": "LoRaWAN.h"
+}
