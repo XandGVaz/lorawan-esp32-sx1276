@@ -1,4 +1,4 @@
-// runtime_settings: sub-band, spreading factor, power and ADR changed by a downlink, without flashing the node again.
+// runtime_settings: sub-band, spreading factor, power and ADR changed by a downlink, without flashing the device again.
 #include <Arduino.h>
 #include <SPI.h>
 #include <esp_log.h>
@@ -28,7 +28,7 @@ struct RadioSettings {
 // Kept in deep sleep; a power-on goes back to these values
 static RTC_DATA_ATTR RadioSettings Settings = {LoRaWAN::DEFAULT_SUB_BAND, 10, 14, true};
 
-static LoRaWAN Node(&SPI);
+static LoRaWAN Device(&SPI);
 
 // Downlink on SettingsFPort: sub-band (1-8), spreading factor (7-12), power in dBm (2-20), ADR (0 or 1)
 void onDownlink(int fport, uint8_t* packet, int packetSize) {
@@ -54,36 +54,36 @@ void onDownlink(int fport, uint8_t* packet, int packetSize) {
 void setup() {
     Serial.begin(115200);
 
-    Node.setKeys(AppEui, DevEui, AppKey);
-    Node.setFPort(UplinkFPort);
-    Node.setPacketSize(sizeof(Settings));
-    Node.setCallback(onDownlink);
-    Node.setSubBand(Settings.subBand);
+    Device.setKeys(AppEui, DevEui, AppKey);
+    Device.setFPort(UplinkFPort);
+    Device.setPacketSize(sizeof(Settings));
+    Device.setCallback(onDownlink);
+    Device.setSubBand(Settings.subBand);
 
     // configure() takes the data rate: DR0 = SF12 ... DR5 = SF7
     const uint8_t dataRate = DR_SF12 + (12 - Settings.spreadingFactor);
 
     // Last argument 0: asks for the network time in every wake up
-    if (!Node.configure(dataRate, Settings.txPower, Settings.adr, false, 0)) {
-        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN node");
-        Node.sleepDevice(SleepDurationMs);
+    if (!Device.configure(dataRate, Settings.txPower, Settings.adr, false, 0)) {
+        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN device");
+        Device.sleepDevice(SleepDurationMs);
     }
 
-    if (!Node.iniciateJoin()) {
+    if (!Device.iniciateJoin()) {
         ESP_LOGW(LogTag, "Join failed, retrying after the sleep");
-        Node.sleepDevice(SleepDurationMs);
+        Device.sleepDevice(SleepDurationMs);
     }
 
     // Reports the settings in use
     const RadioSettings current = Settings;
-    Node.uplink(reinterpret_cast<const uint8_t*>(&current));
+    Device.uplink(reinterpret_cast<const uint8_t*>(&current));
 
-    while (!Node.isTxReady()) {
-        Node.loop();
+    while (!Device.isTxReady()) {
+        Device.loop();
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 
-    Node.sleepDevice(SleepDurationMs);
+    Device.sleepDevice(SleepDurationMs);
 }
 
 void loop() {

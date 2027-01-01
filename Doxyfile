@@ -1,5 +1,5 @@
 PROJECT_NAME           = "LoRaWAN for ESP32 + SX1276 (AU915)"
-PROJECT_BRIEF          = "LoRaWAN Class A node library on top of MCCI LMIC"
+PROJECT_BRIEF          = "LoRaWAN Class A device library on top of MCCI LMIC"
 OUTPUT_LANGUAGE        = English
 OUTPUT_DIRECTORY       = doxygen
 INPUT                  = README.md include src

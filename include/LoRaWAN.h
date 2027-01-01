@@ -16,7 +16,7 @@
 
 /**
  * @class LoRaWAN
- * @brief LoRaWAN Class A node for an ESP32 with an SX1276 radio in the AU915 region, on top of the MCCI LMIC library. It provides methods for configuring the LoRaWAN client, joining the network, sending uplinks, processing events and putting the node to sleep. This class is used as a wrapper around the LMIC library to simplify its usage in the main application code.
+ * @brief LoRaWAN Class A device for an ESP32 with an SX1276 radio in the AU915 region, on top of the MCCI LMIC library. It provides methods for configuring the LoRaWAN client, joining the network, sending uplinks, processing events and putting the device to sleep. This class is used as a wrapper around the LMIC library to simplify its usage in the main application code.
  * @note Use a single instance: LMIC and the session kept in RTC memory are global.
  */
 class LoRaWAN{
@@ -112,7 +112,7 @@ class LoRaWAN{
      */
     void setKeys(const uint8_t* appEui, const uint8_t* devEui, const uint8_t* appKey);
     /**
-     * @brief Set the confirmed mode for uplinks. If true, the node will request an acknowledgment from the network for each uplink sent.
+     * @brief Set the confirmed mode for uplinks. If true, the device will request an acknowledgment from the network for each uplink sent.
      * @param confirmedMode Boolean value indicating whether to use confirmed mode (true) or unconfirmed mode (false) for uplinks. Default is false (unconfirmed mode).
      */
     void setConfirmedMode(bool confirmedMode = false);
@@ -144,7 +144,7 @@ class LoRaWAN{
      * @param adrMode Boolean value indicating whether to use Adaptive Data Rate (ADR) mode. Default is false (ADR disabled).
      * @param checkLinkMode Boolean value indicating whether to enable link check mode. Default is false (link check disabled).
      * @param clockResyncIntervalSec Seconds between network time requests (DeviceTimeReq) once the clock is synced. Only the clock sync uplink sent by iniciateJoin() requests it, so 0 requests it on every join or wake up. Default is once a day.
-     * @return true if the radio pins were unlocked, the LMIC event handler was registered and the node was configured, false otherwise.
+     * @return true if the radio pins were unlocked, the LMIC event handler was registered and the device was configured, false otherwise.
      */
     bool configure(
         uint8_t spreadFactor = DR_SF7,
@@ -155,12 +155,12 @@ class LoRaWAN{
     );
 
     /**
-     * @brief Check if the LoRaWAN node has a valid session (joined and has a valid session with the network).
-     * @return true if the node has a valid session, false otherwise.
+     * @brief Check if the LoRaWAN device has a valid session (joined and has a valid session with the network).
+     * @return true if the device has a valid session, false otherwise.
      */
     bool hasValidSession();
     /**
-     * @brief Start the join procedure to connect the LoRaWAN node to the network.
+     * @brief Start the join procedure to connect the LoRaWAN device to the network.
      * Blocks until the join succeeds (EV_JOINED) or all join attempts are exhausted (EV_JOIN_FAILED).
      * Once joined, or with a valid session restored, sends the clock sync uplink on CLOCK_SYNC_FPORT when the clock
      * resync is due, and waits for its RX windows, so the clock is corrected before the first application uplink.
@@ -168,8 +168,8 @@ class LoRaWAN{
      */
     bool iniciateJoin();
     /**
-     * @brief Check if the LoRaWAN node is connected to the network (joined and has a valid session).
-     * @return true if the node is connected to the network, false otherwise.
+     * @brief Check if the LoRaWAN device is connected to the network (joined and has a valid session).
+     * @return true if the device is connected to the network, false otherwise.
      */
     bool isConnected();
 
@@ -214,11 +214,11 @@ class LoRaWAN{
     void setCallback(LoRaWANCallback callback);
 
     /**
-     * @brief Save the current states of the LMIC library (such as session keys, frame counters, etc.) to RTC memory before putting the node to sleep. This allows the node to restore its state after waking up and continue communication without needing to rejoin the network.
+     * @brief Save the current states of the LMIC library (such as session keys, frame counters, etc.) to RTC memory before putting the device to sleep. This allows the device to restore its state after waking up and continue communication without needing to rejoin the network.
      */
     void saveStates();
     /**
-     * @brief Restore the states of the LMIC library from RTC memory after waking up from sleep. This allows the node to continue communication with the network without needing to rejoin.
+     * @brief Restore the states of the LMIC library from RTC memory after waking up from sleep. This allows the device to continue communication with the network without needing to rejoin.
      */
     void restoreStates();
     /**
@@ -234,14 +234,14 @@ class LoRaWAN{
      */
     bool unlockRadioPinsAfterSleep();
     /**
-     * @brief Put the LoRaWAN node to sleep. This method should be called when the node needs to enter a low power state to save energy. The node can be woken up by an external event (such as a timer or an interrupt) and will restore its state using the restoreStates() method.
-     * @param sleepDurationMs Duration of sleep in milliseconds. If set to 0, the node will sleep indefinitely until an external event wakes it up. If set to a positive value, the node will automatically wake up after the specified duration.
+     * @brief Put the LoRaWAN device to sleep. This method should be called when the device needs to enter a low power state to save energy. The device can be woken up by an external event (such as a timer or an interrupt) and will restore its state using the restoreStates() method.
+     * @param sleepDurationMs Duration of sleep in milliseconds. If set to 0, the device will sleep indefinitely until an external event wakes it up. If set to a positive value, the device will automatically wake up after the specified duration.
      * @param radioOnInSleep If true, changes the SX1276 from Sleep to Standby after LMIC_shutdown(); if false, keeps it in Sleep.
      * @note Waits for the last uplink to be completed (waitUplinkCompleted()) before saving the LMIC states.
      */
     void sleepDevice(unsigned long sleepDurationMs = 0, bool radioOnInSleep = false);
     /**
-     * @brief Get the current state of the LoRaWAN node, including information such as whether it is joined to the network, the current data rate, transmission power, etc. This can be useful for debugging and monitoring the status of the node.
+     * @brief Get the current state of the LoRaWAN device, including information such as whether it is joined to the network, the current data rate, transmission power, etc. This can be useful for debugging and monitoring the status of the device.
      * @return Copy of the current state.
      */
     LoRaWANState getDeviceState();
@@ -271,17 +271,17 @@ class LoRaWAN{
     /** @brief Enable in LMIC only the channels of the configured AU915 sub-band. */
     void applySubBand();
 
-    /** @brief Put the SX1276 in Standby for the deep sleep of the node and log if the radio confirmed the mode. */
+    /** @brief Put the SX1276 in Standby for the deep sleep of the device and log if the radio confirmed the mode. */
     void setRadioStandby();
 
     /**
-     * @brief Finish the pending confirmed uplink: saves its transmissions in the node state, 0 if it was not acknowledged, and, without ADR,
+     * @brief Finish the pending confirmed uplink: saves its transmissions in the device state, 0 if it was not acknowledged, and, without ADR,
      * restores the configured data rate and power, since LMIC lowers the data rate in the retries.
      */
     void finishConfirmedUplink();
 
     /**
-     * @brief Save the RSSI (dBm) and the SNR (dB) of the last received frame in the node state. A reading out of the plausible range
+     * @brief Save the RSSI (dBm) and the SNR (dB) of the last received frame in the device state. A reading out of the plausible range
      * leaves downlinkSignalValid false.
      */
     void updateDownlinkSignal();

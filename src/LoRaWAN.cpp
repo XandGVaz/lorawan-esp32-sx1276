@@ -939,11 +939,11 @@ void LoRaWAN::sleepDevice(unsigned long sleepDurationMs, bool radioOnInSleep){
     // Set a timer to wake up the device after the specified sleep duration (in milliseconds)
     if (sleepDurationMs > 0) {
         if (esp_sleep_enable_timer_wakeup(sleepDurationMs * 1000ULL) != ESP_OK) {
-            ESP_LOGE(LogTag, "Failed to set the wake-up timer of %lu ms, node not put to sleep", sleepDurationMs);
+            ESP_LOGE(LogTag, "Failed to set the wake-up timer of %lu ms, device not put to sleep", sleepDurationMs);
             return;
         }
     } else {
-        ESP_LOGW(LogTag, "No sleep duration: node sleeps until an external wake-up");
+        ESP_LOGW(LogTag, "No sleep duration: device sleeps until an external wake-up");
     }
 
     // Wait for uplink to be completed before sleep, without the mutex (no-op if the caller already waited)

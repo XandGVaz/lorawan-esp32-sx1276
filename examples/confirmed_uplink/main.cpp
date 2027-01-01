@@ -17,12 +17,12 @@ static const uint8_t AppKey[16] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
-static LoRaWAN Node(&SPI);
+static LoRaWAN Device(&SPI);
 
 static bool IsWaitingResult = false;
 
 void logUplinkResult() {
-    const LoRaWAN::LoRaWANState state = Node.getDeviceState();
+    const LoRaWAN::LoRaWANState state = Device.getDeviceState();
 
     // 0 attempts: LMIC transmitted up to 8 times and no ACK came
     if (state.uplinkAttemptsValid && state.uplinkAttempts > 0) {
@@ -39,17 +39,17 @@ void logUplinkResult() {
 void setup() {
     Serial.begin(115200);
 
-    Node.setKeys(AppEui, DevEui, AppKey);
-    Node.setConfirmedMode(true);
-    Node.setFPort(UplinkFPort);
-    Node.setPacketSize(sizeof(uint32_t));
+    Device.setKeys(AppEui, DevEui, AppKey);
+    Device.setConfirmedMode(true);
+    Device.setFPort(UplinkFPort);
+    Device.setPacketSize(sizeof(uint32_t));
 
-    if (!Node.configure(DR_SF10, 14)) {
-        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN node");
+    if (!Device.configure(DR_SF10, 14)) {
+        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN device");
         return;
     }
 
-    if (!Node.iniciateJoin()) {
+    if (!Device.iniciateJoin()) {
         ESP_LOGE(LogTag, "Join failed");
         return;
     }
@@ -60,17 +60,17 @@ void loop() {
     static unsigned long lastUplink = 0;
     static uint32_t counter = 0;
 
-    Node.loop();
+    Device.loop();
 
-    if (IsWaitingResult && Node.isLastUplinkCompleted()) {
+    if (IsWaitingResult && Device.isLastUplinkCompleted()) {
         IsWaitingResult = false;
         logUplinkResult();
     }
 
-    if (Node.isConnected() && Node.isTxReady() && millis() - lastUplink >= UplinkIntervalMs) {
+    if (Device.isConnected() && Device.isTxReady() && millis() - lastUplink >= UplinkIntervalMs) {
         lastUplink = millis();
         counter++;
-        IsWaitingResult = Node.uplink(reinterpret_cast<const uint8_t*>(&counter));
+        IsWaitingResult = Device.uplink(reinterpret_cast<const uint8_t*>(&counter));
     }
 
     vTaskDelay(pdMS_TO_TICKS(1));

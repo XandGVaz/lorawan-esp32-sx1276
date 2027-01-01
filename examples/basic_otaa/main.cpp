@@ -17,7 +17,7 @@ static const uint8_t AppKey[16] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
-static LoRaWAN Node(&SPI);
+static LoRaWAN Device(&SPI);
 
 void onDownlink(int fport, uint8_t* packet, int packetSize) {
     ESP_LOGI(LogTag, "Downlink on fport %d (%d bytes)", fport, packetSize);
@@ -27,20 +27,20 @@ void onDownlink(int fport, uint8_t* packet, int packetSize) {
 void setup() {
     Serial.begin(115200);
 
-    Node.setKeys(AppEui, DevEui, AppKey);
-    Node.setConfirmedMode(false);
-    Node.setFPort(UplinkFPort);
+    Device.setKeys(AppEui, DevEui, AppKey);
+    Device.setConfirmedMode(false);
+    Device.setFPort(UplinkFPort);
 
-    Node.setPacketSize(sizeof(uint32_t));
+    Device.setPacketSize(sizeof(uint32_t));
 
-    if (!Node.configure(DR_SF7, 14, false, false)) {
-        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN node");
+    if (!Device.configure(DR_SF7, 14, false, false)) {
+        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN device");
         return;
     }
 
-    Node.setCallback(onDownlink);
+    Device.setCallback(onDownlink);
 
-    if (!Node.iniciateJoin()) {
+    if (!Device.iniciateJoin()) {
         ESP_LOGE(LogTag, "Join failed");
         return;
     }
@@ -51,15 +51,15 @@ void loop() {
     static unsigned long lastUplink = 0;
     static uint32_t counter = 0;
 
-    Node.loop();
+    Device.loop();
 
-    if (Node.isConnected() && Node.isTxReady() && millis() - lastUplink >= UplinkIntervalMs) {
+    if (Device.isConnected() && Device.isTxReady() && millis() - lastUplink >= UplinkIntervalMs) {
         lastUplink = millis();
 
         counter++;
-        Node.uplink(reinterpret_cast<const uint8_t*>(&counter));
+        Device.uplink(reinterpret_cast<const uint8_t*>(&counter));
 
-        LoRaWAN::LoRaWANState state = Node.getDeviceState();
+        LoRaWAN::LoRaWANState state = Device.getDeviceState();
         ESP_LOGI(LogTag, "Uplink %lu queued (seqnoUp=%lu, acks=%lu)",
                  (unsigned long)counter, (unsigned long)state.sequencialNumberUp,
                  (unsigned long)state.sequencialNumberAck);
