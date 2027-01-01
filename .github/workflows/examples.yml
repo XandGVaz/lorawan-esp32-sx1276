@@ -24,3 +24,19 @@ jobs:
       - run: pip install platformio
       - run: pio run -d examples
       - run: pio run -d examples/espidf_otaa
+
+  idf:
+    name: ESP-IDF component
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        idf: [v5.2.1, v5.5]
+    container: espressif/idf:${{ matrix.idf }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: idf.py build
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          idf.py -C examples/idf_component build

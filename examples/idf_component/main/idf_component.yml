@@ -1,0 +1,4 @@
+dependencies:
+  lorawan-esp32-sx1276:
+    # In your project, replace the path with: git: https://github.com/XandGVaz/lorawan-esp32-sx1276.git
+    path: ../../..
