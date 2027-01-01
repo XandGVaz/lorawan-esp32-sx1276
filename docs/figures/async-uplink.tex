@@ -1,0 +1,29 @@
+\documentclass[border=4mm]{standalone}
+\input{style.tex}
+\pagecolor{white}
+\begin{document}
+\begin{tikzpicture}
+  % Lifelines: the application, the two tasks of the library, LMIC and the network
+  \foreach \x/\s/\t in {0/app/{\textbf{Your task}\\\note{sends}}, 4.6/lib/{\textbf{Command}\\\textbf{queue}}, 9.2/lib/{\textbf{Radio task}\\\note{runs LMIC}}, 13.4/radio/{\textbf{Gateway}}, 17.6/lib/{\textbf{Dispatch task}\\\note{runs your callback}}} {
+    \draw[life] (\x,-0.5) -- (\x,-10.6);
+    \node[\s, minimum width=30mm, minimum height=12mm] at (\x,0) {\t};
+  }
+
+  \activity{9.2}{-1.1}{-10.1}{draw=libc, fill=libc!45}
+  \activity{0}{-1.1}{-10.1}{draw=appc, fill=appc!35}
+  \draw[msg] (0.17,-1.6) -- node[lbl, above=1pt, fill=none] {\code{uplink()}: copy} (4.43,-1.6);
+  \activity{4.6}{-1.6}{-3.4}{draw=libc, fill=libc!15}
+  \draw[reply] (4.43,-2.3) -- node[lbl, above=1pt, fill=none] {returns \code{true}} (0.17,-2.3);
+  \node[anchor=west, font=\footnotesize] at (0.3,-4.6) {free while the\\radio works};
+  \draw[msg] (4.77,-3.4) -- node[lbl, above=1pt, fill=none] {when the radio is free} (9.03,-3.4);
+
+  \draw[msg] (9.37,-4.1) -- node[lbl, above=1pt, fill=none] {uplink} (13.4,-4.1);
+  \draw[<->, black!60] (9.9,-4.2) -- node[lbl, right=1pt, fill=none] {delay until RX1} (9.9,-5.9);
+  \draw[msg] (13.4,-6) -- node[lbl, below=1pt, fill=none] {downlink} (9.37,-6);
+  \draw[msg] (9.37,-7) -- node[lbl, above=1pt, pos=0.75] {downlink queue: copy} (17.43,-7);
+  \activity{17.6}{-7}{-10.1}{draw=appc, fill=appc!35}
+  \node[anchor=east, font=\footnotesize, fill=white] at (17.3,-8.9) {callback:\\may block};
+  \draw[reply] (9.03,-7.7) -- node[lbl, above=1pt, pos=0.5] {publishes: uplink completed} (0.17,-7.7);
+  \node[anchor=east, font=\footnotesize, fill=white] at (8.9,-9) {keeps running \code{loop()},\\takes the next command};
+\end{tikzpicture}
+\end{document}

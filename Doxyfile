@@ -6,6 +6,7 @@ INPUT                  = README.md include src
 FILE_PATTERNS          = *.h *.cpp *.md
 USE_MDFILE_AS_MAINPAGE = README.md
 EXAMPLE_PATH           = examples
+IMAGE_PATH             = docs/images
 EXTRACT_ALL            = NO
 EXTRACT_PRIVATE        = NO
 GENERATE_HTML          = YES

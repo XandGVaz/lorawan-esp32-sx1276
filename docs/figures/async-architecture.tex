@@ -1,0 +1,36 @@
+\documentclass[border=4mm]{standalone}
+\input{style.tex}
+\pagecolor{white}
+\begin{document}
+\begin{tikzpicture}
+  \node[app, minimum width=34mm] (cmd) at (0,3.3) {\textbf{Your tasks}\\\code{uplink()}\\\code{sleepDevice()}\\[2pt]\code{configure()}\\\code{iniciateJoin()}\\\note{these two wait for the result}};
+  \node[app, minimum width=34mm] (qry) at (0,0) {\textbf{Your tasks}\\\code{isConnected()}\\\code{isTxReady()}\\\code{getDeviceState()}};
+  \node[app, minimum width=34mm] (cb) at (0,-2.9) {\textbf{Your callback}\\\note{may block}};
+
+  \queue{cq}{(5.4,3.3)}
+  \node[font=\small, above=1pt of cq] (cql) {Command queue};
+  \node[lib, minimum width=27mm] (pub) at (5.4,0) {\textbf{Published}\\\textbf{values}};
+  \node[lib, minimum width=27mm] (dt) at (5.4,-2.9) {\textbf{Dispatch task}};
+
+  \node[lib, minimum width=32mm, minimum height=45mm] (rt) at (10.6,1.6) {};
+  \node[below=2mm of rt.north] {\textbf{Radio task}\\\note{only owner of LMIC}};
+  \node[box, draw=libc, minimum width=25mm] (l) at (10.6,1.1) {\textbf{MCCI LMIC}\\\code{loop()} \note{every 1 ms}};
+  \queue{dq}{(10.6,-2.9)}
+  \node[font=\small, below=1pt of dq] (dql) {Downlink queue};
+  \node[radio, minimum width=22mm] (r) at (15.1,1.1) {\textbf{SX1276}};
+
+  \begin{scope}[on background layer]
+    \node[frame, fit=(cmd)(qry)(cb), label={[font=\small]above:Application}] (fa) {};
+    \node[frame, fit=(cql)(pub)(dt)(rt)(dql), label={[font=\small]above:\texttt{LoRaWAN}, \texttt{Mode::ASYNC}}] (fl) {};
+  \end{scope}
+
+  \draw[flow] (cmd) -- node[lbl, above=2pt, fill=none] {copy} (cq);
+  \draw[flow] (cq) -- node[lbl, above=2pt, fill=none] {one at a time} (cq -| rt.west);
+  \draw[flow] (pub -| rt.west) -- node[lbl, above=2pt, fill=none] {each pass} (pub);
+  \draw[flow] (pub) -- node[lbl, above=2pt, fill=none] {no wait} (qry);
+  \draw[flow] (rt.south) -- node[lbl, right=2pt, fill=none] {copy} (dq);
+  \draw[flow] (dq) -- (dt);
+  \draw[flow] (dt) -- node[lbl, above=2pt, fill=none] {runs} (cb);
+  \draw[both] (l) -- node[lbl, above=2pt, fill=none, pos=0.64] {SPI, DIO} (r);
+\end{tikzpicture}
+\end{document}

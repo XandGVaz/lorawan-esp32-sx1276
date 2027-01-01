@@ -1,0 +1,39 @@
+\documentclass[border=4mm]{standalone}
+\input{style.tex}
+\pagecolor{white}
+\begin{document}
+\begin{tikzpicture}
+  % Lifelines: task B, task A, LMIC and the network
+  \foreach \x/\s/\t in {0/app/{\textbf{Task B}\\\note{sends}}, 5/app/{\textbf{Task A}\\\note{runs \code{loop()}}}, 10/lib/{\textbf{LMIC}\\\note{one owner at a time}}, 14.5/radio/{\textbf{Gateway}}} {
+    \draw[life] (\x,-0.5) -- (\x,-12);
+    \node[\s, minimum width=30mm] at (\x,0) {\t};
+  }
+
+  \activity{5}{-1.1}{-2.9}{draw=appc, fill=appc!35}
+  \activity{10}{-1.3}{-2.7}{draw=appc, fill=appc!35}
+  \draw[msg] (5.17,-1.3) -- node[lbl, above=1pt, fill=none] {\code{loop()}: takes the mutex} (9.83,-1.3);
+  \draw[reply] (9.83,-2.7) -- node[lbl, above=1pt, fill=none] {gives it back} (5.17,-2.7);
+
+  \activity{0}{-1.8}{-2.9}{blocked}
+  \node[anchor=west, text=waitc, font=\footnotesize] at (0.3,-2.3) {\code{uplink()} blocked\\by the mutex};
+  \activity{0}{-2.9}{-4.4}{draw=libc, fill=libc!45}
+  \activity{10}{-3.2}{-4.2}{draw=libc, fill=libc!45}
+  \draw[msg] (0.17,-3.2) -- node[lbl, above=1pt, pos=0.25] {takes the mutex} (9.83,-3.2);
+  \draw[reply] (9.83,-4.2) -- node[lbl, above=1pt, pos=0.75] {packet copied, returns \code{true}} (0.17,-4.2);
+
+  \activity{5}{-4.9}{-10.9}{draw=appc, fill=appc!35}
+  \node[anchor=east, font=\footnotesize] at (4.7,-6.4) {many calls to \code{loop()}:\\each one takes the mutex\\and gives it back};
+  % The mutex is taken and given back in each call to loop()
+  \foreach \a/\b in {-5.1/-5.7, -6.05/-6.2, -6.55/-6.7, -7.05/-7.2, -7.4/-10.5} {\activity{10}{\a}{\b}{draw=appc, fill=appc!35}}
+  \draw[msg] (5.17,-5.1) -- node[lbl, above=1pt, fill=none] {\code{loop()}} (9.83,-5.1);
+  \draw[msg] (10.17,-5.6) -- node[lbl, above=1pt, fill=none] {uplink} (14.5,-5.6);
+  \draw[<->, black!60] (10.7,-5.7) -- node[lbl, right=1pt, fill=none] {delay until RX1} (10.7,-7.4);
+  \draw[msg] (14.5,-7.5) -- node[lbl, below=1pt, fill=none] {downlink} (10.17,-7.5);
+  \draw[msg] (9.83,-8.1) -- node[lbl, above=1pt, fill=none] {downlink callback} (5.17,-8.1);
+  \activity{5}{-8.1}{-9.4}{draw=waitc, fill=waitc!35}
+  \node[anchor=east, text=waitc, font=\footnotesize] at (4.7,-8.75) {callback inside \code{loop()}:\\must not block};
+  \draw[reply] (5.17,-9.4) -- (9.83,-9.4);
+  \draw[reply] (9.83,-10.5) -- node[lbl, above=1pt, fill=none] {uplink completed} (5.17,-10.5);
+  \node[font=\footnotesize, anchor=north] at (5,-11.1) {\colorbox{white}{\code{isLastUplinkCompleted()} is \code{true}}};
+\end{tikzpicture}
+\end{document}

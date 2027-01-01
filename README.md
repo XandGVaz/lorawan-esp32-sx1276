@@ -222,14 +222,7 @@ static LoRaWAN Device(&SPI, LoRaWAN::Mode::ASYNC);   // asynchronous
 
 **This mode is blocking.** The library creates no tasks. Each method runs LMIC in the task that called it, protected by one **recursive mutex**.
 
-```text
-Task A: loop() ------+
-                     +--> recursive mutex --> LMIC --> SX1276
-Task B: uplink() ----+                          |
-  (waits while A holds the mutex)               v
-                                        downlink callback
-                                        (in the task that runs loop())
-```
+![Synchronous mode: the tasks of the application share LMIC through a recursive mutex](docs/images/sync-architecture.svg)
 
 How the mutex works:
 
@@ -241,6 +234,8 @@ How the mutex works:
 Two waits do not hold the mutex, because they depend on `loop()` running in another task: `waitUplinkCompleted()` and the first part of `uplink()`. So, **in the task that calls `loop()`, check `isTxReady()` before `uplink()` or `sleepDevice()`**. Otherwise the task waits for an event that only it could process.
 
 An uplink, step by step:
+
+![Time diagram of an uplink in the synchronous mode: the second task waits for the mutex, and the callback runs inside loop()](docs/images/sync-uplink.svg)
 
 1. `uplink()` waits for the previous uplink to end and takes the mutex.
 2. LMIC copies the packet, and `uplink()` returns. The transmission is not finished.
@@ -254,22 +249,7 @@ Use this mode when the application has one task, or when you want to control the
 
 The first `configure()` creates two tasks and two queues inside the `LoRaWAN` object:
 
-```text
-Your tasks                     Radio task (only owner of LMIC)
-----------                     -------------------------------
-configure()    --+
-iniciateJoin() --+-- command --> runs one command when the
-uplink()       --+   queue      radio is free, and runs loop()
-sleepDevice()  --+                  |              |
-                                    |              +--> LMIC --> SX1276
-isConnected()    <-- published -----+
-isTxReady()          values         |
-getDeviceState()                    | downlink queue
-                                    v
-                               Dispatch task
-                               -------------
-                               runs the downlink callback
-```
+![Asynchronous mode: a radio task owns LMIC, and queues connect it to the tasks of the application and to the dispatch task](docs/images/async-architecture.svg)
 
 - **Radio task**: the only one that runs LMIC. About every 1 ms it runs the LMIC events. It takes a command from the queue only when the previous uplink has closed its RX windows.
 - **Command queue**: first in, first out. `uplink()` and `sleepDevice()` copy their data to it and return. If it is full, `uplink()` waits at most `LORAWAN_ASYNC_COMMAND_TIMEOUT_MS` and then returns `false`. The other methods wait for a free place, because losing a sleep or a join would go unnoticed.
@@ -278,6 +258,8 @@ getDeviceState()                    | downlink queue
 - **Dispatch task**: runs the callback with its own copy of the downlink. A slow callback does not delay the RX windows. If the downlink queue fills up, new downlinks are dropped with an error in the log.
 
 An uplink, step by step:
+
+![Time diagram of an uplink in the asynchronous mode: the task only copies the packet to the queue, and the callback runs in the dispatch task](docs/images/async-uplink.svg)
 
 1. `uplink()` checks the FPort and the size, copies the packet to the queue and returns `true`. **This means queued, not transmitted.** If the device is not joined when its turn comes, the uplink is dropped with an error in the log.
 2. When the radio is free, the radio task takes the packet and gives it to LMIC.

@@ -1,0 +1,41 @@
+% Shared by all the figures: palette, boxes, arrows and time diagrams
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, backgrounds, calc, fit, patterns, positioning}
+
+\definecolor{appc}{HTML}{2F5D8A}
+\definecolor{libc}{HTML}{3C7A4E}
+\definecolor{radioc}{HTML}{8A4B2F}
+\definecolor{waitc}{HTML}{B3261E}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\note}[1]{{\footnotesize\itshape #1}}
+
+\tikzset{
+  >={Stealth[length=2.4mm]},
+  every node/.style={align=center},
+  box/.style={draw, thick, rounded corners=2pt, minimum height=11mm, inner sep=5pt, fill=white},
+  app/.style={box, draw=appc, fill=appc!8},
+  lib/.style={box, draw=libc, fill=libc!8},
+  radio/.style={box, draw=radioc, fill=radioc!8},
+  frame/.style={draw=black!55, dashed, rounded corners=4pt, inner sep=9pt},
+  flow/.style={->, thick},
+  both/.style={<->, thick},
+  lbl/.style={font=\footnotesize, fill=white, inner sep=1.5pt},
+  life/.style={densely dashed, black!50},
+  bar/.style={draw, thick, minimum width=3.4mm, inner sep=0pt},
+  blocked/.style={draw=waitc, thick, pattern=north east lines, pattern color=waitc},
+  msg/.style={->, thick},
+  reply/.style={->, thick, dashed},
+}
+
+% \activity{x}{top}{bottom}{style}: what a lifeline does from top to bottom
+\newcommand{\activity}[4]{\path[thick, #4] (#1-0.17,#2) rectangle (#1+0.17,#3);}
+% \queue{name}{position}: four cells, one of them empty
+\newcommand{\queue}[2]{%
+  \node[minimum width=24mm, minimum height=7mm, inner sep=0pt] (#1) at #2 {};
+  \fill[libc!30] (#1.south west) rectangle ($(#1.north west)!0.75!(#1.north east)$);
+  \draw[libc, thick] (#1.south west) rectangle (#1.north east);
+  \foreach \f in {0.25,0.5,0.75} {\draw[libc, thick] ($(#1.south west)!\f!(#1.south east)$) -- ($(#1.north west)!\f!(#1.north east)$);}%
+}
