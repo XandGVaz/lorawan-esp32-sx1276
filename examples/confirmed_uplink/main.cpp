@@ -49,9 +49,10 @@ void setup() {
         return;
     }
 
-    if (!Device.iniciateJoin()) {
-        ESP_LOGE(LogTag, "Join failed");
-        return;
+    // A failed join is not retried by the library
+    while (!Device.iniciateJoin()) {
+        ESP_LOGW(LogTag, "Join failed, trying again");
+        delay(60000);
     }
     ESP_LOGI(LogTag, "Joined");
 }
