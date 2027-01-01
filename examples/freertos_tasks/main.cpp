@@ -28,7 +28,7 @@ struct Downlink {
     uint8_t data[MaxDownlinkSize];
 };
 
-static LoRaWAN Node(&SPI);
+static LoRaWAN Device(&SPI);
 static QueueHandle_t UplinkQueue = nullptr;
 static QueueHandle_t DownlinkQueue = nullptr;
 
@@ -50,22 +50,22 @@ void onDownlink(int fport, uint8_t* packet, int packetSize) {
     }
 }
 
-// The only task that calls Node
+// The only task that calls Device
 void radioTask(void*) {
     Uplink uplink;
 
-    while (!Node.iniciateJoin()) {
+    while (!Device.iniciateJoin()) {
         ESP_LOGW(LogTag, "Join failed, trying again");
         vTaskDelay(pdMS_TO_TICKS(60000));
-        Node.configure(DR_SF10, 14, true);
+        Device.configure(DR_SF10, 14, true);
     }
 
     while (true) {
-        Node.loop();
+        Device.loop();
 
         // isTxReady() first: uplink() would wait for events that only this task processes
-        if (Node.isTxReady() && xQueueReceive(UplinkQueue, &uplink, 0) == pdPASS) {
-            Node.uplink(reinterpret_cast<const uint8_t*>(&uplink));
+        if (Device.isTxReady() && xQueueReceive(UplinkQueue, &uplink, 0) == pdPASS) {
+            Device.uplink(reinterpret_cast<const uint8_t*>(&uplink));
         }
 
         vTaskDelay(pdMS_TO_TICKS(1));
@@ -104,13 +104,13 @@ void setup() {
         return;
     }
 
-    Node.setKeys(AppEui, DevEui, AppKey);
-    Node.setFPort(UplinkFPort);
-    Node.setPacketSize(sizeof(Uplink));
-    Node.setCallback(onDownlink);
+    Device.setKeys(AppEui, DevEui, AppKey);
+    Device.setFPort(UplinkFPort);
+    Device.setPacketSize(sizeof(Uplink));
+    Device.setCallback(onDownlink);
 
-    if (!Node.configure(DR_SF10, 14, true)) {
-        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN node");
+    if (!Device.configure(DR_SF10, 14, true)) {
+        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN device");
         return;
     }
 

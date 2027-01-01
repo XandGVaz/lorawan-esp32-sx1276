@@ -1,6 +1,6 @@
 # LoRaWAN for ESP32 + SX1276 (AU915)
 
-A LoRaWAN Class A node library for the **ESP32** with a **Semtech SX1276** radio, adapted to the **AU915** region. It wraps [MCCI LMIC](https://github.com/mcci-catena/arduino-lmic) 5.0.1 in one C++ class, `LoRaWAN`.
+A LoRaWAN Class A device library for the **ESP32** with a **Semtech SX1276** radio, adapted to the **AU915** region. It wraps [MCCI LMIC](https://github.com/mcci-catena/arduino-lmic) 5.0.1 in one C++ class, `LoRaWAN`.
 
 [API reference](https://xandgvaz.github.io/lorawan-esp32-sx1276/) | [Examples](https://github.com/XandGVaz/lorawan-esp32-sx1276/tree/main/examples) | [Contributing](https://github.com/XandGVaz/lorawan-esp32-sx1276/blob/main/CONTRIBUTING.md)
 
@@ -19,7 +19,7 @@ The Arduino IDE is not supported: the region, the radio and the pins are build f
 
 ## Features
 
-- OTAA join, with the session kept in RTC memory: the node does not join again after deep sleep
+- OTAA join, with the session kept in RTC memory: the device does not join again after deep sleep
 - Confirmed and unconfirmed uplinks, with the number of transmissions until the ACK
 - Downlink callback, with RSSI and SNR of the last downlink
 - System clock synced from the network (`DeviceTimeReq`, LoRaWAN 1.0.3)
@@ -58,27 +58,27 @@ static const uint8_t AppEui[8] = {0};   // least significant byte first
 static const uint8_t DevEui[8] = {0};   // least significant byte first
 static const uint8_t AppKey[16] = {0};  // most significant byte first
 
-static LoRaWAN Node(&SPI);
+static LoRaWAN Device(&SPI);
 
 void setup() {
-    Node.setKeys(AppEui, DevEui, AppKey);
-    Node.setFPort(1);
-    Node.setPacketSize(sizeof(uint32_t));
+    Device.setKeys(AppEui, DevEui, AppKey);
+    Device.setFPort(1);
+    Device.setPacketSize(sizeof(uint32_t));
 
-    if (Node.configure(DR_SF10, 14)) {
-        Node.iniciateJoin();
+    if (Device.configure(DR_SF10, 14)) {
+        Device.iniciateJoin();
     }
 }
 
 void loop() {
     static unsigned long lastUplink = 0;
 
-    Node.loop();
+    Device.loop();
 
-    if (Node.isConnected() && Node.isTxReady() && millis() - lastUplink >= 60000) {
+    if (Device.isConnected() && Device.isTxReady() && millis() - lastUplink >= 60000) {
         lastUplink = millis();
         const uint32_t uptimeMs = millis();
-        Node.uplink(reinterpret_cast<const uint8_t*>(&uptimeMs));
+        Device.uplink(reinterpret_cast<const uint8_t*>(&uptimeMs));
     }
 
     delay(1);
@@ -124,11 +124,11 @@ Call these methods from your code. No new build is needed if the values come fro
 | FPort (1 to 221) | `setFPort()` | None, required | Next uplink |
 | Payload size, in bytes | `setPacketSize()` | 128 | Next uplink |
 | Downlink callback | `setCallback()` | None | Next downlink |
-| Sleep time and radio mode in sleep | `sleepNode()` | No timer, radio in Sleep | Immediately |
+| Sleep time and radio mode in sleep | `sleepDevice()` | No timer, radio in Sleep | Immediately |
 
 `setRadioCommunicationPins()` also takes the SS pin, but LMIC reads it only from `LORA_SS`: use the same value in both.
 
-To change the radio settings of a running node, save them, sleep with `sleepNode()` and pass them to `configure()` after the wake up, as in the `runtime_settings` example.
+To change the radio settings of a running device, save them, sleep with `sleepDevice()` and pass them to `configure()` after the wake up, as in the `runtime_settings` example.
 
 ## Network server
 
@@ -161,7 +161,7 @@ pio run -d examples -e basic_otaa -t upload -t monitor
 ## Rules of use
 
 - Create only one `LoRaWAN` object: LMIC and the saved session are global.
-- Call `loop()` all the time, about every 1 ms. A delay makes the node miss the RX windows.
+- Call `loop()` all the time, about every 1 ms. A delay makes the device miss the RX windows.
 - Check `isTxReady()` before `uplink()` in the task that calls `loop()`. Otherwise `uplink()` waits for events that nobody processes.
 - Do not block in the downlink callback, and copy the data: the buffer is valid only during the call.
 - `iniciateJoin()` blocks until the join succeeds or all the attempts fail.

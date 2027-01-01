@@ -20,7 +20,7 @@ static const uint8_t AppKey[16] = {
 
 static RTC_DATA_ATTR uint32_t BootCount = 0;
 
-static LoRaWAN Node(&SPI);
+static LoRaWAN Device(&SPI);
 
 void onDownlink(int fport, uint8_t* packet, int packetSize) {
     ESP_LOGI(LogTag, "Downlink on fport %d (%d bytes)", fport, packetSize);
@@ -30,32 +30,32 @@ void setup() {
     Serial.begin(115200);
     BootCount++;
 
-    Node.setKeys(AppEui, DevEui, AppKey);
-    Node.setFPort(UplinkFPort);
-    Node.setPacketSize(sizeof(BootCount));
+    Device.setKeys(AppEui, DevEui, AppKey);
+    Device.setFPort(UplinkFPort);
+    Device.setPacketSize(sizeof(BootCount));
 
-    if (!Node.configure(DR_SF7, 14, false, false)) {
-        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN node");
-        Node.sleepNode(JoinRetrySleepMs);
+    if (!Device.configure(DR_SF7, 14, false, false)) {
+        ESP_LOGE(LogTag, "Failed to configure the LoRaWAN device");
+        Device.sleepDevice(JoinRetrySleepMs);
     }
 
-    Node.setCallback(onDownlink);
+    Device.setCallback(onDownlink);
 
-    if (!Node.iniciateJoin()) {
+    if (!Device.iniciateJoin()) {
         ESP_LOGW(LogTag, "Join failed, retrying after the sleep");
-        Node.sleepNode(JoinRetrySleepMs);
+        Device.sleepDevice(JoinRetrySleepMs);
     }
 
-    Node.uplink(reinterpret_cast<const uint8_t*>(&BootCount));
+    Device.uplink(reinterpret_cast<const uint8_t*>(&BootCount));
     ESP_LOGI(LogTag, "Boot %lu: uplink queued", (unsigned long)BootCount);
 
-    while (!Node.isTxReady()) {
-        Node.loop();
+    while (!Device.isTxReady()) {
+        Device.loop();
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 
     ESP_LOGI(LogTag, "Sleeping for %lu ms", SleepDurationMs);
-    Node.sleepNode(SleepDurationMs);
+    Device.sleepDevice(SleepDurationMs);
 }
 
 void loop() {

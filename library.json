@@ -1,7 +1,7 @@
 {
   "name": "lorawan-esp32-sx1276",
   "version": "1.0.0",
-  "description": "LoRaWAN Class A node for ESP32 with an SX1276 radio in the AU915 region: OTAA join, uplinks, downlinks, clock sync and deep sleep with session persistence, on top of MCCI LMIC.",
+  "description": "LoRaWAN Class A device for ESP32 with an SX1276 radio in the AU915 region: OTAA join, uplinks, downlinks, clock sync and deep sleep with session persistence, on top of MCCI LMIC.",
   "keywords": ["lorawan", "lora", "lmic", "lpwan", "esp32", "sx1276", "au915", "iot"],
   "license": "MIT",
   "authors": [
