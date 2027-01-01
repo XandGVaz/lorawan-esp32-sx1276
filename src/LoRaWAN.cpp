@@ -351,7 +351,7 @@ void LoRaWAN::onNetworkTime(void* userData, int flagSuccess) {
     xSemaphoreGiveRecursive(instance->_lmicMutex);
 }
 
-bool LoRaWAN::replaceScheduledPoll() {
+bool LoRaWAN::replaceScheduledPoll(uint8_t packetSize) {
     bool replaced = false;
 
     xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
@@ -359,7 +359,7 @@ bool LoRaWAN::replaceScheduledPoll() {
     // Only with ADR: without it, the empty uplink of LMIC goes out before the next one
     if (_adrMode && (LMIC.opmode & OP_POLL)) {
         // The MAC answers go in the same frame: raise the data rate until both fit, as LMIC does for the payload alone
-        const size_t frameSize = OFF_DAT_OPTS + LMIC.pendMacLen + ExtraMacAnswersMaxSize + FramePortAndMicSize + _packetSize;
+        const size_t frameSize = OFF_DAT_OPTS + LMIC.pendMacLen + ExtraMacAnswersMaxSize + FramePortAndMicSize + packetSize;
         dr_t dataRate = LMIC.datarate;
         while (dataRate < AU915_DR_SF7 && frameSize > LMICbandplan_maxFrameLen(dataRate)) {
             dataRate++;
@@ -383,7 +383,7 @@ bool LoRaWAN::replaceScheduledPoll() {
 }
 
 // Function to send LoRaWAN packet
-bool LoRaWAN::sendPacket(bool confirmed) {
+bool LoRaWAN::sendPacket(uint8_t fPort, const uint8_t* data, uint8_t packetSize, bool confirmed) {
     bool queued = false;
 
     xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
@@ -397,13 +397,13 @@ bool LoRaWAN::sendPacket(bool confirmed) {
         _confirmedUplinkAttempts = 0;
 
         // Frees LMIC for this uplink when only an empty one is scheduled; saved to schedule it again on failure
-        const bool pollReplaced = this->replaceScheduledPoll();
+        const bool pollReplaced = this->replaceScheduledPoll(packetSize);
 
         // Prepare upstream data transmission at the next possible time.
         lmic_tx_error_t error = LMIC_setTxData2(
-            _port,
-            _dataPacket,
-            _packetSize,
+            fPort,
+            const_cast<uint8_t*>(data),
+            packetSize,
             static_cast<uint8_t>(confirmed)
         );
 
@@ -494,16 +494,14 @@ bool LoRaWAN::sendClockSyncUplink() {
     xSemaphoreTakeRecursive(_lmicMutex, portMAX_DELAY);
 
     if (isClockSyncDue()) {
-        // One byte: an uplink without payload carries no FPort
-        _port = CLOCK_SYNC_FPORT;
-        setPacketSize(1);
-        _dataPacket[0] = 0;
+        // One byte: an uplink without payload carries no FPort. The FPort and packet size of the application stay as they are
+        const uint8_t packet[1] = {0};
 
         // Only this uplink carries the DeviceTimeReq; the answer arrives in its RX windows
         LMIC_requestNetworkTime(LoRaWAN::onNetworkTime, this);
 
         // Never confirmed: the retries would delay the join and count as an application uplink
-        if (sendPacket(false)) {
+        if (this->sendPacket(CLOCK_SYNC_FPORT, packet, sizeof(packet), false)) {
             ESP_LOGI(LogTag, "Clock sync uplink queued on fPort %u", CLOCK_SYNC_FPORT);
 
             // Called from the task that owns loop(): run LMIC here until EV_TXCOMPLETE closes the RX windows
@@ -517,8 +515,6 @@ bool LoRaWAN::sendClockSyncUplink() {
             LMIC.txDeviceTimeReqState = lmic_RequestTimeState_idle;
             ESP_LOGW(LogTag, "Clock sync uplink not queued, the first uplink keeps the drifted clock");
         }
-
-        _port = 0;
     } else {
         ESP_LOGD(LogTag, "Clock sync uplink skipped: resync not due");
         sent = true;
@@ -530,11 +526,6 @@ bool LoRaWAN::sendClockSyncUplink() {
 }
 
 void LoRaWAN::setPacketSize(uint16_t packetSize) {
-    // Allocate memory for data packet
-    if (_dataPacket != nullptr) {
-        delete[] _dataPacket;
-    }
-    _dataPacket = new uint8_t[packetSize];
     _packetSize = packetSize;
 }
 
@@ -561,11 +552,6 @@ bool LoRaWAN::configure(uint8_t spreadFactor, uint32_t txPower, bool adrMode, bo
         // Saved to be applied again after the join (EV_JOINED)
         _dataRate = spreadFactor;
         _txPower = static_cast<int8_t>(txPower);
-
-        // Verify if data packet was configured, if not, set default packet size
-        if (_dataPacket == nullptr) {
-            this->setPacketSize(_packetSize);
-        }
 
         // Initialize LMIC
         os_init();
@@ -766,9 +752,13 @@ bool LoRaWAN::uplink(const uint8_t* data) {
             break;
         }
 
-        // Copy data to data packet and send uplink
-        memcpy(_dataPacket, data, _packetSize);
-        queued = this->sendPacket(_confirmedMode);
+        if (data == nullptr || _packetSize > MAX_LEN_PAYLOAD) {
+            ESP_LOGE(LogTag, "Uplink dropped: null data or size %u over %d bytes", _packetSize, MAX_LEN_PAYLOAD);
+            break;
+        }
+
+        // LMIC copies the data to its own buffer
+        queued = this->sendPacket(_port, data, static_cast<uint8_t>(_packetSize), _confirmedMode);
 
         // The payload of this unconfirmed uplink may already carry the last attempts, the next ones must not repeat them
         if (queued && !_confirmedMode) {

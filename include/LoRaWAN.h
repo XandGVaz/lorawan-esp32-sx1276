@@ -256,7 +256,6 @@ class LoRaWAN{
     int8_t _txPower = 14;           ///< Tx power set by configure(), in dBm
 
     uint16_t _packetSize = 128;                                            ///< Size of the current packet, in bytes
-    uint8_t* _dataPacket = nullptr;                                        ///< Current packet, sent by sendPacket()
     uint8_t _port = 0;                                                     ///< FPort of the uplinks
     bool _confirmedMode = false;                                           ///< True asks the network for an ACK of each uplink
     uint8_t _subBand = DEFAULT_SUB_BAND;                                   ///< AU915 sub-band in use, from 1 to 8
@@ -298,16 +297,20 @@ class LoRaWAN{
     /**
      * @brief With ADR, cancel the empty uplink LMIC scheduled for its MAC answers (OP_POLL), so that the next uplink carries them.
      * Raises the data rate if the payload and the answers do not fit in one frame.
+     * @param packetSize Size of the payload of the next uplink, in bytes.
      * @return true if an empty uplink was canceled, false if there was none or ADR is off.
      */
-    bool replaceScheduledPoll();
+    bool replaceScheduledPoll(uint8_t packetSize);
 
     /**
-     * @brief Queue the current packet (_dataPacket) in LMIC, on the configured FPort. The uplink completes later, in EV_TXCOMPLETE.
+     * @brief Queue a packet in LMIC, which copies it. The uplink completes later, in EV_TXCOMPLETE.
+     * @param fPort FPort of the uplink.
+     * @param data Payload, with packetSize bytes.
+     * @param packetSize Size of the payload, in bytes.
      * @param confirmed true to ask the network for an ACK.
      * @return true if the packet was queued, false otherwise.
      */
-    bool sendPacket(bool confirmed);
+    bool sendPacket(uint8_t fPort, const uint8_t* data, uint8_t packetSize, bool confirmed);
 
     /**
      * @brief Check if the system clock must be synced: never set, behind the last sync, or synced longer ago than the resync interval.
